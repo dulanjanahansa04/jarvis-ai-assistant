@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 from core.engine import respond
 
@@ -44,6 +45,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 - http.server naming
         if self.path == "/health":
             self._send_json(200, {"status": "ok", "service": "jarvis"})
+        elif self.path in {"/", "/index.html"}:
+            page = Path(__file__).resolve().parent / "web" / "index.html"
+            try:
+                body = page.read_bytes()
+            except OSError:
+                self._send_json(500, {"error": "web page missing"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         else:
             self._send_json(404, {"error": "not found"})
 
@@ -69,8 +82,10 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="JARVIS web server")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
+    # Cloud hosts set PORT and expect the app on all interfaces.
+    cloud_port = os.environ.get("PORT")
+    parser.add_argument("--host", default="0.0.0.0" if cloud_port else "127.0.0.1")
+    parser.add_argument("--port", type=int, default=int(cloud_port or 8765))
     args = parser.parse_args()
 
     if args.host not in {"127.0.0.1", "localhost"} and not TOKEN:

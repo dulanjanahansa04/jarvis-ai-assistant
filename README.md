@@ -60,6 +60,26 @@ memory and commands are the same everywhere:
 - Offline: the local copy keeps working without internet and can
   sync memory when a connection returns (planned).
 
+### Cloud web version (phone-friendly)
+
+`server.py` also serves a chat web page at `/`, with a microphone
+button and spoken replies where the browser supports them, so JARVIS
+can be used from a phone browser anywhere - no computer needed.
+
+Deploy on Render (or any Docker host):
+1. Create the account yourself; never share passwords or card
+   details in chat or in this repository.
+2. New Web Service -> connect this GitHub repository. The included
+   `render.yaml` / `Dockerfile` are picked up automatically.
+3. Set environment variable `JARVIS_TOKEN` to a long secret you
+   invent. The server refuses to run publicly without it.
+4. Deploy, open the HTTPS address on your phone, send a message,
+   and enter the token when asked.
+
+Note: free cloud disks are usually temporary, so memory saved on a
+free instance can reset when it restarts. Persistent storage is the
+next step before relying on cloud memory.
+
 ## Offline-first
 
 JARVIS must keep working without internet. Core commands, memory and

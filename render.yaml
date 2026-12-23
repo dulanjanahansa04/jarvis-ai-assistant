@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: jarvis-assistant
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: JARVIS_TOKEN
+        sync: false
