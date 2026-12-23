@@ -28,6 +28,22 @@ Facts and notes are saved locally in `data/user_memory.json`.
 That file is git-ignored and must never be committed, because it
 can contain personal information. Never commit secret keys either.
 
+## Reachable from anywhere
+
+One JARVIS, many doors. All interfaces share `core/engine.py`, so
+memory and commands are the same everywhere:
+
+- Terminal: `python app.py`
+- Other devices: `python server.py` exposes a small web API
+  (`/health`, `/command`). It binds to this computer only by default.
+  For other devices, set `JARVIS_TOKEN` and use a private network
+  (e.g. Tailscale) or a secured cloud deployment with HTTPS -
+  never expose it to the public internet unprotected.
+- Future doors: WhatsApp/Telegram bots and a mobile/web chat page,
+  all calling the same engine.
+- Offline: the local copy keeps working without internet and can
+  sync memory when a connection returns (planned).
+
 ## Offline-first
 
 JARVIS must keep working without internet. Core commands, memory and
