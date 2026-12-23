@@ -1,0 +1,9 @@
+# Optional voice libraries (Phase 2). Core JARVIS needs none of these.
+# Offline speech-to-text, multilingual incl. Sinhala (downloads a model
+# on first use, then works fully offline):
+faster-whisper
+# Microphone recording:
+sounddevice
+numpy
+# Offline text-to-speech through the computer's own voices:
+pyttsx3

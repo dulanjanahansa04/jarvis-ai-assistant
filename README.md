@@ -28,6 +28,22 @@ Facts and notes are saved locally in `data/user_memory.json`.
 That file is git-ignored and must never be committed, because it
 can contain personal information. Never commit secret keys either.
 
+## Phase 2 - voice (offline)
+
+```sh
+pip install -r requirements-voice.txt
+python voice.py
+```
+
+Press Enter, speak, and JARVIS answers in text and out loud.
+Speech-to-text runs locally with faster-whisper (multilingual,
+including Sinhala; it downloads a model once, then works offline).
+Set `JARVIS_WHISPER_MODEL` to `tiny`/`base` for weaker computers or
+`medium` for better accuracy. Spoken replies use the computer's own
+voices via pyttsx3; Sinhala voices depend on the operating system.
+Without the voice libraries, JARVIS explains what to install and
+text mode keeps working.
+
 ## Reachable from anywhere
 
 One JARVIS, many doors. All interfaces share `core/engine.py`, so
