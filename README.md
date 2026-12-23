@@ -1,0 +1,45 @@
+# JARVIS AI Assistant
+
+A personal AI assistant being built in phases.
+
+## Phase 1 (MVP) - text commands
+
+Run it with Python 3 (no extra libraries needed yet):
+
+```sh
+python app.py
+```
+
+Example commands:
+
+```text
+help
+time
+remember my name is Dulanjan
+what is my name
+note buy milk tomorrow
+notes
+open youtube
+search graphic design tips
+exit
+```
+
+Facts and notes are saved locally in `data/user_memory.json`.
+That file is git-ignored and must never be committed, because it
+can contain personal information. Never commit secret keys either.
+
+## Offline-first
+
+JARVIS must keep working without internet. Core commands, memory and
+notes are fully local and need no connection or API key. Only `open`
+and `search` need internet; when offline, JARVIS says so and keeps
+working. Later phases must follow the same rule: local speech-to-text
+and a local AI model where possible, with online services only as an
+optional extra, never a requirement.
+
+## Roadmap
+
+- Phase 2: offline voice input (local speech-to-text in `core/stt.py`)
+  and spoken replies
+- Phase 3: local AI model, reminders, calendar and email
+- Phase 4: biometrics (`core/biometrics.py`) with careful security review

@@ -1,0 +1,2 @@
+# Phase 1 MVP uses only the Python standard library.
+# Voice and AI libraries will be added here in later phases.
