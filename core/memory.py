@@ -17,7 +17,18 @@ def _load() -> dict:
         return {"facts": {}, "notes": []}
     try:
         data = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except json.JSONDecodeError:
+        # Self-repair: keep the corrupted file as a backup, start fresh
+        # instead of crashing or silently losing the original.
+        from datetime import datetime
+
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        try:
+            MEMORY_FILE.rename(MEMORY_FILE.with_suffix(f".corrupt-{stamp}.json"))
+        except OSError:
+            pass
+        return {"facts": {}, "notes": []}
+    except OSError:
         return {"facts": {}, "notes": []}
     data.setdefault("facts", {})
     data.setdefault("notes", [])

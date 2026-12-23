@@ -5,7 +5,7 @@ import socket
 import webbrowser
 from datetime import datetime
 
-from core import memory
+from core import health, memory
 
 SITES = {
     "google": "https://www.google.com",
@@ -26,6 +26,7 @@ HELP = """Commands:
   open <site>              - open google / youtube / github / facebook (needs internet)
   search <words>           - search the web (needs internet)
   status                   - check if internet is available
+  diagnose                 - self-check and safe auto-repair
   exit                     - quit
 
 Everything else works fully offline."""
@@ -87,6 +88,11 @@ def handle(command: str) -> str:
         if not notes:
             return "No notes saved yet."
         return "\n".join(f"{i}. {n}" for i, n in enumerate(notes, 1))
+
+    if lower in {"diagnose", "selftest", "health"}:
+        lines = health.diagnose()
+        online = "Online" if is_online() else "Offline (core still works)"
+        return "Self-check:\n" + "\n".join("- " + line for line in lines) + f"\n- Internet: {online}"
 
     if lower == "status":
         if is_online():

@@ -1,7 +1,9 @@
 # Personal data and secrets - never commit these
 data/user_memory.json
+data/user_memory.corrupt-*.json
 data/user_memory.enc
 data/secret.key
+data/logs/
 *.key
 .env
 

@@ -37,6 +37,22 @@ working. Later phases must follow the same rule: local speech-to-text
 and a local AI model where possible, with online services only as an
 optional extra, never a requirement.
 
+## Self-healing
+
+JARVIS must not crash when a bug happens while it runs on its own:
+
+- A failing command is caught, logged to `data/logs/errors.log`
+  (local only, git-ignored), and JARVIS keeps running.
+- Known safe problems repair themselves: missing folders are
+  recreated, and a corrupted memory file is backed up as
+  `user_memory.corrupt-<time>.json` and replaced with a fresh one.
+- The `diagnose` command runs a self-check and reports health.
+
+Limits, honestly: JARVIS does not rewrite its own code unsupervised.
+A future AI-assisted repair must propose a patch, run the tests,
+keep a backup, and roll back if tests fail - with the owner's
+approval before anything is applied or pushed.
+
 ## Roadmap
 
 - Phase 2: offline voice input (local speech-to-text in `core/stt.py`)
