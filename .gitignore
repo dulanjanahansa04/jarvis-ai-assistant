@@ -9,3 +9,10 @@ data/logs/
 
 __pycache__/
 *.pyc
+
+# Local data, models and secrets - never commit
+data/
+models/
+*.gguf
+*.pth
+*.bin

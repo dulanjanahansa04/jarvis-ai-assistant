@@ -1,34 +1,29 @@
-"""JARVIS - personal AI assistant (Phase 1 MVP).
+"""JARVIS - personal AI assistant (complete offline core).
 
 Run with:  python app.py
-Type 'help' for commands, 'exit' to quit.
+Sinhala, Singlish ho English walin type karanna. 'udaw' / 'help'
+kiyala type karanna commands balanna, 'exit' nawaththanna.
+Works fully offline, no API key, no model download needed.
 """
 
-from core import health
-from core.commands import handle
+from core.engine import respond
 
 
-def main() -> None:
-    print("JARVIS online. Type 'help' for commands, 'exit' to quit.")
+def main():
+    print("JARVIS online. Ayubowan!")
+    print("Sinhala / Singlish / English walin type karanna. "
+          "'udaw' = commands, 'exit' = nawaththanna.")
     while True:
         try:
             command = input("You: ")
         except (EOFError, KeyboardInterrupt):
-            print("\nGoodbye.")
+            print("\nHari, parissamin inna.")
             break
-        try:
-            reply = handle(command)
-        except Exception as exc:  # noqa: BLE001 - JARVIS must not crash
-            health.log_error(f"command: {command!r}", exc)
-            reply = (
-                "Something went wrong with that command, but I'm still "
-                "running. I logged the error - type 'diagnose' to check "
-                "my health."
-            )
-        if reply == "EXIT":
-            print("JARVIS: Goodbye.")
+        reply = respond(command)
+        print("JARVIS: %s" % reply)
+        if command.strip().lower() in {"exit", "quit", "bye",
+                                        "nawaththanna"}:
             break
-        print(f"JARVIS: {reply}")
 
 
 if __name__ == "__main__":

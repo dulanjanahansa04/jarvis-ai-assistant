@@ -1,0 +1,11 @@
+# OPTIONAL AI model libraries. Core JARVIS needs NONE of these -
+# the default offline Sinhala rule brain works with no install,
+# no API key and no model download.
+#
+# Install only the ONE you want, after checking it supports your PC:
+#   RWKV-LM (offline):      pip install rwkv
+#   GPT4All (offline):      pip install gpt4all
+#   DeepSeek / API model:   nothing to install (uses the standard
+#                           library; key goes in JARVIS_API_KEY)
+#
+# Model files are never downloaded automatically and are git-ignored.

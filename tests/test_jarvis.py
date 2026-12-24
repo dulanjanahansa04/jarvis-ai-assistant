@@ -1,24 +1,72 @@
-"""Basic tests. Run from the project root:  python -m unittest discover tests"""
+"""Tests. Run from the project root:  python -m unittest discover tests
 
+Covers the complete build: Sinhala language lock, modular model
+interface with graceful fallbacks, local memory/reminders, corrupt
+memory self-repair, voice fallbacks, and server token protection.
+No network, no API key and no model download needed.
+"""
+
+import json
+import os
 import sys
+import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# Isolate memory/history in a temp folder before importing the core.
+_TMP = tempfile.mkdtemp(prefix="jarvis-test-")
+os.environ["JARVIS_DATA_DIR"] = _TMP
+os.environ.pop("JARVIS_MODEL", None)
+os.environ.pop("JARVIS_TOKEN", None)
+os.environ.pop("JARVIS_API_KEY", None)
+
+from core import brain, health, language, memory, model, stt, tts  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
-from core import health, stt, tts  # noqa: E402
 from core.engine import respond  # noqa: E402
 
 
-class TestCommands(unittest.TestCase):
-    def test_help(self):
-        self.assertIn("Commands:", handle("help"))
+class TestLanguageLock(unittest.TestCase):
+    def test_detect(self):
+        self.assertEqual(language.detect("ආයුබෝවන්"), language.SINHALA)
+        self.assertEqual(language.detect("mata udaw karanna"),
+                         language.SINGLISH)
+        self.assertEqual(language.detect("what time is it"),
+                         language.ENGLISH)
 
-    def test_time(self):
+    def test_sinhala_reply_stays_sinhala(self):
+        reply = handle("වෙලාව")
+        self.assertTrue(any("\u0d80" <= c <= "\u0dff" for c in reply))
+
+    def test_singlish_reply_stays_singlish(self):
+        self.assertIn("Dan welawa", handle("welawa kiyada"))
+        self.assertIn("udaw", handle("udaw").lower())
+
+    def test_english_still_works(self):
+        self.assertIn("Commands:", handle("help"))
         self.assertIn("The time is", handle("time"))
 
-    def test_unknown(self):
+    def test_system_prompt_lock(self):
+        self.assertIn("Singlish", language.system_prompt("singlish"))
+        self.assertIn("Sinhala script", language.system_prompt("si"))
+
+
+class TestCommandsAndBrain(unittest.TestCase):
+    def test_greeting_and_smalltalk(self):
+        self.assertIn("JARVIS", handle("ayubowan"))
+        self.assertIn("hodai", handle("kohomada"))
+        self.assertIn("JARVIS", handle("oya kawda"))
+
+    def test_arithmetic_offline(self):
+        self.assertIn("17", handle("12 + 5 kiyada"))
+        self.assertIn("ba", handle("10 / 0 kiyada"))
+
+    def test_unknown_falls_back_in_user_language(self):
+        self.assertIn("therenne na", handle("xyzzy plugh mata"))
         self.assertIn("don't understand", handle("blah blah"))
 
     def test_exit(self):
@@ -27,17 +75,166 @@ class TestCommands(unittest.TestCase):
     def test_is_online_returns_bool(self):
         self.assertIsInstance(is_online(timeout=0.5), bool)
 
+    def test_brain_none_for_unknown(self):
+        self.assertIsNone(brain.reply("quantum chromodynamics please"))
+
+
+class TestMemoryNotesReminders(unittest.TestCase):
+    def test_remember_recall_forget_singlish(self):
+        handle("mage nama Dulanjan mathaka thiyanna")
+        self.assertIn("Dulanjan", handle("mage nama mokakda"))
+        handle("amathaka karanna nama")
+        self.assertIn("danne na", handle("mage nama mokakda"))
+
+    def test_remember_recall_english(self):
+        handle("remember my city is Dubai")
+        self.assertIn("Dubai", handle("what is my city"))
+
+    def test_notes_and_reminders(self):
+        handle("satahana kiri ganna")
+        self.assertIn("kiri ganna", handle("satahan"))
+        handle("mathak karanna heta gym yanna")
+        self.assertIn("gym", handle("reminders"))
+        self.assertIn("iwara", handle("reminder 1 iwarai"))
+        self.assertIn("mukuth na", handle("reminders balanna"))
+
+    def test_corrupt_memory_self_repairs(self):
+        path = memory.memory_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{not json!!", encoding="utf-8")
+        self.assertEqual(memory.all_facts(), {})  # no crash
+        backups = list(path.parent.glob("user_memory.corrupt-*.json"))
+        self.assertTrue(backups)  # original kept as backup
+        memory.remember("name", "Dulanjan")  # works again after repair
+        self.assertEqual(memory.recall("name"), "Dulanjan")
+
+    def test_history_optional(self):
+        respond("welawa")
+        data = json.loads(memory.memory_file().read_text(encoding="utf-8"))
+        self.assertTrue(data["history"])
+        os.environ["JARVIS_HISTORY"] = "off"
+        try:
+            before = len(data["history"])
+            respond("welawa")
+            data = json.loads(
+                memory.memory_file().read_text(encoding="utf-8"))
+            self.assertEqual(len(data["history"]), before)
+        finally:
+            os.environ.pop("JARVIS_HISTORY", None)
+
+
+class TestModelInterface(unittest.TestCase):
+    def setUp(self):
+        model._cache.clear()
+
+    def tearDown(self):
+        os.environ.pop("JARVIS_MODEL", None)
+        model._cache.clear()
+
+    def test_default_rule_model_offline(self):
+        self.assertIn("rule", model.status())
+        self.assertIn("ready", model.status())
+
+    def test_missing_rwkv_falls_back_in_sinhala(self):
+        os.environ["JARVIS_MODEL"] = "rwkv"
+        os.environ.pop("JARVIS_RWKV_MODEL", None)
+        reply = model.generate("mata mokak hari kiyanna", "singlish")
+        self.assertIn("RWKV", reply)          # clear explanation
+        self.assertIn("therenne na", reply)   # rule brain still answered
+
+    def test_missing_gpt4all_falls_back(self):
+        os.environ["JARVIS_MODEL"] = "gpt4all"
+        os.environ.pop("JARVIS_GPT4ALL_MODEL", None)
+        reply = model.generate("hello there friend", "en")
+        self.assertIn("GPT4All", reply)
+
+    def test_api_without_key_never_calls_network(self):
+        os.environ["JARVIS_MODEL"] = "deepseek"
+        os.environ.pop("JARVIS_API_KEY", None)
+        self.assertIn("not set up", model.status())
+        reply = model.generate("mata udaw karanna", "singlish")
+        self.assertIn("API key", reply)
+
+    def test_unknown_model_name_uses_rule_brain(self):
+        os.environ["JARVIS_MODEL"] = "something-new"
+        self.assertIn("rule", model.status())
+
+
+class TestHealthAndVoice(unittest.TestCase):
     def test_diagnose_runs(self):
         report = health.diagnose()
-        self.assertTrue(any("Memory:" in line for line in report))
-
-    def test_engine_responds(self):
-        self.assertIn("The time is", respond("time"))
+        text = "\n".join(report)
+        self.assertIn("Memory: OK", text)
+        self.assertIn("AI model:", text)
+        self.assertIn("Privacy:", text)
 
     def test_voice_fallbacks_do_not_crash(self):
-        # Without voice libraries these must fail gracefully, not crash.
-        self.assertIn(stt.available_engine(), (None, "faster-whisper", "vosk"))
+        self.assertIn(stt.available_engine(),
+                      (None, "faster-whisper", "vosk"))
         self.assertIsInstance(tts.speak("test"), bool)
+        self.assertIsInstance(tts.available_engine(), str)
+
+    def test_engine_never_crashes(self):
+        self.assertIn("Dan welawa", respond("welawa"))
+        self.assertTrue(respond(""))
+        self.assertTrue(respond(None))
+
+
+class TestServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import server as server_module
+        cls.module = server_module
+        os.environ["JARVIS_TOKEN"] = "test-token-123"
+        cls.httpd = server_module.make_server("127.0.0.1", 0)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever,
+                                      daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        os.environ.pop("JARVIS_TOKEN", None)
+
+    def _post(self, path, payload, token=None):
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        request = urllib.request.Request(
+            "http://127.0.0.1:%d%s" % (self.port, path),
+            data=json.dumps(payload).encode("utf-8"), headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.loads(
+                    response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read().decode("utf-8"))
+
+    def test_health_open(self):
+        with urllib.request.urlopen(
+                "http://127.0.0.1:%d/health" % self.port,
+                timeout=5) as response:
+            self.assertEqual(response.status, 200)
+
+    def test_token_rejected(self):
+        status, _ = self._post("/api/chat", {"message": "welawa"})
+        self.assertEqual(status, 401)
+        status, _ = self._post("/api/chat", {"message": "welawa"},
+                               token="wrong-token")
+        self.assertEqual(status, 401)
+
+    def test_chat_with_token_singlish(self):
+        status, data = self._post("/api/chat", {"message": "welawa"},
+                                  token="test-token-123")
+        self.assertEqual(status, 200)
+        self.assertIn("Dan welawa", data["reply"])
+
+    def test_command_alias_still_works(self):
+        status, data = self._post("/command", {"message": "time"},
+                                  token="test-token-123")
+        self.assertEqual(status, 200)
+        self.assertIn("The time is", data["reply"])
 
 
 if __name__ == "__main__":

@@ -1,113 +1,156 @@
-# JARVIS AI Assistant
+# JARVIS AI Assistant 🤖
 
-A personal AI assistant being built in phases.
+Dulanjan ge personal assistant. Sinhala / Singlish / English walin
+katha karanna puluwan. **Internet nathuwath, API key ekak nathuwath,
+model download ekak nathuwath wada karanawa.**
 
-## Phase 1 (MVP) - text commands
+## Mulimma meka danna (wadagath tika)
 
-Run it with Python 3 (no extra libraries needed yet):
+- JARVIS oyage dewal pitata yawanne na. Telemetry na, social media
+  hoyanne na, camera eken muhunu ganne na. Privacy mulinma.
+- Password, API key, token kawadawath chat ekata ewanna epa, code
+  eke danna epa, GitHub ekata danna epa. Ewa environment variable
+  widihata witharai danna one.
+- Model ekak nathath JARVIS sampurnai. Model eka passe plug karanna
+  puluwan, core eka ayeth hadanna one na.
+
+## 1. Phone eken test karanna (cloud)
+
+Computer eka one na. Cloud ekata dammama phone browser eken open
+karala katha karanna puluwan, mic button ekath thiyenawa.
+
+Render wage cloud ekaka danna:
+1. Cloud account eka oyama hadanna (password/card chat ekata ewanna epa).
+2. New Web Service → me GitHub repository eka connect karanna.
+   `render.yaml` saha `Dockerfile` auto ahu wenawa.
+3. Cloud settings wala environment variable ekak danna:
+   `JARVIS_TOKEN` = oya hadaganna digu secret ekak.
+   Token eka nathuwa server eka public run wenna ba (security).
+4. Deploy karanna. Labena HTTPS link eka phone eken open karanna.
+5. Message ekak yawaddi token eka illai - oyage token eka danna.
+
+Note: free cloud wala disk eka temporary wenna puluwan, restart
+unoth memory reset wenna puluwan. Eka passe persistent storage
+danna puluwan.
+
+## 2. PC eke offline run karanna
+
+Python 3 thiyenawanam athi. Wena library mukuth one na.
 
 ```sh
 python app.py
 ```
 
-Example commands:
-
+Try karanna:
 ```text
-help
-time
-remember my name is Dulanjan
-what is my name
-note buy milk tomorrow
-notes
-open youtube
-search graphic design tips
+ayubowan
+welawa kiyada
+mage nama Dulanjan mathaka thiyanna
+mage nama mokakda
+satahana kiri ganna
+mathak karanna heta gym yanna
+reminders balanna
+udaw
+diagnose
 exit
 ```
 
-Facts and notes are saved locally in `data/user_memory.json`.
-That file is git-ignored and must never be committed, because it
-can contain personal information. Never commit secret keys either.
+Sinhala akurinuth puluwan: `වෙලාව`, `උදව්`, `මගේ නම මොකක්ද`.
+English walinuth puluwan: `time`, `help`.
+JARVIS uththara denne oya type karapu bhashawenma - bhasha mix
+wenne na (Sinhala language lock eka).
 
-## Phase 2 - voice (offline)
+Phone eken gedara network ekenma balanna nam:
+```sh
+JARVIS_TOKEN=oyage-digu-secret-eka python server.py --host 0.0.0.0
+```
+Ita passe phone browser eke `http://<PC-IP>:8765/` open karanna.
+
+## 3. Voice (optional)
 
 ```sh
 pip install -r requirements-voice.txt
 python voice.py
 ```
 
-Press Enter, speak, and JARVIS answers in text and out loud.
-Speech-to-text runs locally with faster-whisper (multilingual,
-including Sinhala; it downloads a model once, then works offline).
-Set `JARVIS_WHISPER_MODEL` to `tiny`/`base` for weaker computers or
-`medium` for better accuracy. Spoken replies use the computer's own
-voices via pyttsx3; Sinhala voices depend on the operating system.
-Without the voice libraries, JARVIS explains what to install and
-text mode keeps working.
+- Katha karana eka ahenna: faster-whisper (offline, Sinhala puluwan;
+  model eka palaweni para download wela passe offline wada).
+  Podi PC ekak nam `JARVIS_WHISPER_MODEL=tiny` danna.
+- Uththara kiyawanna: pyttsx3 (computer eke voices).
+- **Windows 7 Sinhala voice:** eSpeak-NG eka silent wenawa.
+  Classic **eSpeak 1.48** install karanna, eka Sinhala katha
+  karanawa. Path eka wenas nam:
+  `JARVIS_ESPEAK_PATH=C:\Program Files\eSpeak\command_line\espeak.exe`
+- Voice nathath text mode eka digatama wada karanawa. Voice nisa
+  JARVIS crash wenne na.
 
-## Reachable from anywhere
+## 4. Passe AI model ekak plug karanna
 
-One JARVIS, many doors. All interfaces share `core/engine.py`, so
-memory and commands are the same everywhere:
+Core eka wenas karanna one na. Environment variable deka thunak
+dammama athi:
 
-- Terminal: `python app.py`
-- Other devices: `python server.py` exposes a small web API
-  (`/health`, `/command`). It binds to this computer only by default.
-  For other devices, set `JARVIS_TOKEN` and use a private network
-  (e.g. Tailscale) or a secured cloud deployment with HTTPS -
-  never expose it to the public internet unprotected.
-- Future doors: WhatsApp/Telegram bots and a mobile/web chat page,
-  all calling the same engine.
-- Offline: the local copy keeps working without internet and can
-  sync memory when a connection returns (planned).
+| Model eka | Dannna one ewa |
+|---|---|
+| Default (offline rule brain) | mukuth na |
+| RWKV-LM (offline) | `JARVIS_MODEL=rwkv`, `JARVIS_RWKV_MODEL=<model .pth path>`, `pip install rwkv` |
+| GPT4All (offline) | `JARVIS_MODEL=gpt4all`, `JARVIS_GPT4ALL_MODEL=<model .gguf path>`, `pip install gpt4all` |
+| DeepSeek (internet) | `JARVIS_MODEL=deepseek`, `JARVIS_API_KEY=<oyage key eka>` |
+| Wena API model ekak | `JARVIS_MODEL=api`, `JARVIS_API_KEY=...`, `JARVIS_API_BASE=...`, `JARVIS_API_MODEL=...` |
 
-### Cloud web version (phone-friendly)
+Model file eka ho library eka nathnam JARVIS crash wenne na -
+Sinhala walin prashne kiyala, offline brain eken uththara denawa.
+Model mukuth auto download wenne na. `model` kiyala type karala
+dan thiyena model eka balanna puluwan.
 
-`server.py` also serves a chat web page at `/`, with a microphone
-button and spoken replies where the browser supports them, so JARVIS
-can be used from a phone browser anywhere - no computer needed.
+API key eka danna one environment variable ekak widihata witharai
+(cloud nam cloud settings wala). Code eke, GitHub eke, chat eke
+kawadawath danna epa.
 
-Deploy on Render (or any Docker host):
-1. Create the account yourself; never share passwords or card
-   details in chat or in this repository.
-2. New Web Service -> connect this GitHub repository. The included
-   `render.yaml` / `Dockerfile` are picked up automatically.
-3. Set environment variable `JARVIS_TOKEN` to a long secret you
-   invent. The server refuses to run publicly without it.
-4. Deploy, open the HTTPS address on your phone, send a message,
-   and enter the token when asked.
+## 5. Memory saha privacy
 
-Note: free cloud disks are usually temporary, so memory saved on a
-free instance can reset when it restarts. Persistent storage is the
-next step before relying on cloud memory.
+- Facts, notes, reminders, history: `data/user_memory.json` eke,
+  oyage device eke witharai. Database ekak one na.
+- File eka corrupt unoth backup ekak thiyala aluth ekak hadanawa,
+  crash wenne na.
+- History off karanna: `JARVIS_HISTORY=off`
+- Data wena thanaka thiyanna: `JARVIS_DATA_DIR=<path>`
+- `data/` folder eka GitHub ekata yanne na (git-ignored).
+- `privacy` kiyala type karala JARVIS genma ahanna puluwan.
 
-## Offline-first
+## 6. Self-healing (bug awoth)
 
-JARVIS must keep working without internet. Core commands, memory and
-notes are fully local and need no connection or API key. Only `open`
-and `search` need internet; when offline, JARVIS says so and keeps
-working. Later phases must follow the same rule: local speech-to-text
-and a local AI model where possible, with online services only as an
-optional extra, never a requirement.
+- Bug ekak awoth JARVIS crash wenne na; error eka
+  `data/logs/errors.log` eke liyala digatama wada karanawa.
+- Safe prashna auto hadanawa (missing folder, corrupt memory).
+- `diagnose` kiyala type karala health check eka balanna.
+- JARVIS thaniyama code eka rewrite karanne na - eka bayanakai.
+  Code wenasak nam: mulin fix eka pennanna, tests run karanna,
+  backup ekak thiyanna, tests fail unoth rollback karanna,
+  anthimata Dulanjan ge approval eken witharak apply/push karanna.
 
-## Self-healing
+## Architecture (modular - ek file ekaka okkoma na)
 
-JARVIS must not crash when a bug happens while it runs on its own:
+```text
+app.py            terminal door eka
+server.py         phone/web door eka (token protection)
+voice.py          voice door eka (optional)
+web/index.html    phone chat page eka
+core/engine.py    ekama core eka, doors okkoma mekata
+core/language.py  Sinhala/Singlish/English lock eka
+core/commands.py  commands (bhasha thunenma)
+core/brain.py     offline rule brain eka (default)
+core/model.py     model interface eka (plug karanna)
+core/models/      rwkv.py / gpt4all.py / api.py (DeepSeek) / rule.py
+core/memory.py    local JSON memory (database one na)
+core/health.py    diagnose + safe auto-repair
+core/stt.py       offline katha ahenna (optional)
+core/tts.py       offline katha karanna (optional, eSpeak fallback)
+tests/            tests (python -m unittest discover tests)
+```
 
-- A failing command is caught, logged to `data/logs/errors.log`
-  (local only, git-ignored), and JARVIS keeps running.
-- Known safe problems repair themselves: missing folders are
-  recreated, and a corrupted memory file is backed up as
-  `user_memory.corrupt-<time>.json` and replaced with a fresh one.
-- The `diagnose` command runs a self-check and reports health.
+## Tests
 
-Limits, honestly: JARVIS does not rewrite its own code unsupervised.
-A future AI-assisted repair must propose a patch, run the tests,
-keep a backup, and roll back if tests fail - with the owner's
-approval before anything is applied or pushed.
-
-## Roadmap
-
-- Phase 2: offline voice input (local speech-to-text in `core/stt.py`)
-  and spoken replies
-- Phase 3: local AI model, reminders, calendar and email
-- Phase 4: biometrics (`core/biometrics.py`) with careful security review
+```sh
+python -m unittest discover tests
+```
+Internet, API key, model download mukuth nathuwa run wenawa.

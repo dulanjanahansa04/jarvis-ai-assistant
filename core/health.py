@@ -1,15 +1,19 @@
 """Self-diagnosis and safe self-repair for JARVIS.
 
-JARVIS should keep running when something goes wrong:
+JARVIS keeps running when something goes wrong:
 - errors are logged locally instead of crashing the program
-- known, safe problems are repaired automatically
-  (missing folders, a corrupted memory file)
+- known, safe problems are repaired automatically (missing folders,
+  a corrupted memory file backed up and recreated)
 - `diagnose` reports what is healthy and what is not
 
-It deliberately does NOT rewrite its own code unsupervised.
-Code changes still need a human (or a reviewed AI patch with tests
-and a backup to roll back to), because an unsupervised self-edit
-can make a small bug much worse.
+Self-healing policy (honest limits): JARVIS does NOT rewrite its own
+code unsupervised - the old auto-bug-fixer destroyed program logic.
+Any future AI-assisted repair must follow this order:
+  1. propose the fix and show it to Dulanjan
+  2. run the tests
+  3. keep a backup of the old code
+  4. roll back automatically if tests fail
+  5. apply/push only with Dulanjan's approval
 """
 
 import traceback
@@ -18,53 +22,85 @@ from pathlib import Path
 
 from core import memory
 
-LOG_DIR = memory.DATA_DIR / "logs"
-ERROR_LOG = LOG_DIR / "errors.log"
+
+def log_dir():
+    return memory.data_dir() / "logs"
 
 
-def log_error(context: str, exc: BaseException) -> None:
+def error_log():
+    return log_dir() / "errors.log"
+
+
+# Older names, kept for compatibility.
+LOG_DIR = log_dir()
+ERROR_LOG = error_log()
+
+
+def log_error(context, exc):
     """Append an error to the local log. Never raises."""
     try:
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        log_dir().mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().isoformat(timespec="seconds")
-        with ERROR_LOG.open("a", encoding="utf-8") as fh:
-            fh.write(f"\n[{stamp}] {context}\n")
-            fh.write("".join(traceback.format_exception(exc)))
+        with error_log().open("a", encoding="utf-8") as fh:
+            fh.write("\n[%s] %s\n" % (stamp, context))
+            fh.write("".join(traceback.format_exception(
+                type(exc), exc, exc.__traceback__)))
     except OSError:
         pass  # Logging must never crash JARVIS.
 
 
-def error_count() -> int:
+def error_count():
     try:
-        return ERROR_LOG.read_text(encoding="utf-8").count("\n[")
+        return error_log().read_text(encoding="utf-8").count("\n[")
     except OSError:
         return 0
 
 
-def diagnose() -> list:
+def diagnose():
     """Run health checks, repairing safe problems. Returns report lines."""
     report = []
 
-    # Data folder + memory file
     try:
-        memory.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        memory.data_dir().mkdir(parents=True, exist_ok=True)
         facts = memory.all_facts()
-        memory.all_notes()
-        report.append(f"Memory: OK ({len(facts)} facts saved)")
+        notes = memory.all_notes()
+        reminders = memory.all_reminders()
+        report.append(
+            "Memory: OK (%d facts, %d notes, %d reminders, local only)"
+            % (len(facts), len(notes), len(reminders)))
     except Exception as exc:  # noqa: BLE001 - diagnose must not crash
         log_error("diagnose/memory", exc)
-        report.append(f"Memory: PROBLEM ({exc})")
+        report.append("Memory: PROBLEM (%s)" % exc)
 
-    # Log folder writable
     try:
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
-        report.append(f"Error log: OK ({error_count()} past errors logged)")
+        log_dir().mkdir(parents=True, exist_ok=True)
+        report.append("Error log: OK (%d past errors logged)"
+                      % error_count())
     except OSError as exc:
-        report.append(f"Error log: PROBLEM ({exc})")
+        report.append("Error log: PROBLEM (%s)" % exc)
 
-    # Core files present
+    # AI model (optional - rule brain always works)
+    try:
+        from core import model
+        report.append("AI model: %s" % model.status())
+    except Exception as exc:  # noqa: BLE001
+        report.append("AI model: PROBLEM (%s) - rule brain still works"
+                      % exc)
+
+    # Voice (optional - text core never depends on it)
+    try:
+        from core import stt, tts
+        report.append("Voice in (STT): %s"
+                      % (stt.available_engine() or "not installed (optional)"))
+        report.append("Voice out (TTS): %s" % tts.available_engine())
+    except Exception as exc:  # noqa: BLE001
+        report.append("Voice: PROBLEM (%s) - text still works" % exc)
+
     root = Path(__file__).resolve().parent.parent
-    for rel in ("app.py", "core/commands.py", "core/memory.py"):
-        report.append(f"{rel}: {'OK' if (root / rel).exists() else 'MISSING'}")
-
+    for rel in ("app.py", "server.py", "core/engine.py",
+                "core/commands.py", "core/brain.py", "core/model.py",
+                "core/memory.py", "core/language.py"):
+        report.append("%s: %s" % (rel, "OK" if (root / rel).exists()
+                                  else "MISSING"))
+    report.append("Privacy: local-first, no telemetry, no face capture")
     return report

@@ -1,51 +1,64 @@
-"""JARVIS web server - reach the same JARVIS from other devices.
+"""JARVIS web server - reach the same JARVIS from your phone anywhere.
 
 Run locally:
     python server.py
-
-Then from this computer:
+Then open http://127.0.0.1:8765/ (phone chat page) or:
     curl http://127.0.0.1:8765/health
-    curl -X POST http://127.0.0.1:8765/command -d '{"message": "time"}'
+    curl -X POST http://127.0.0.1:8765/api/chat -d '{"message": "welawa"}'
 
-Security:
+Security / privacy:
 - Binds to 127.0.0.1 (this computer only) by default.
-- To reach it from other devices you must set a token and bind wider:
-      JARVIS_TOKEN=choose-a-long-secret python server.py --host 0.0.0.0
+- Beyond this computer it REFUSES to run without JARVIS_TOKEN.
+  The token comes only from the environment - never from code:
+      JARVIS_TOKEN=<long secret you invent> python server.py --host 0.0.0.0
   Requests then need header:  Authorization: Bearer <token>
-- Never expose it to the public internet without HTTPS in front of it.
-  A private network (e.g. Tailscale) or a properly secured cloud
-  deployment is the safe way to reach JARVIS from anywhere.
+- On cloud hosts (Render etc.) set JARVIS_TOKEN in the cloud
+  settings yourself; never share it in chat or commit it.
+- No telemetry, no tracking. Only your messages and JARVIS replies.
 """
 
 import argparse
+import hmac
 import json
 import os
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from core.engine import respond
 
-TOKEN = os.environ.get("JARVIS_TOKEN", "")
+_MAX_BODY = 64 * 1024  # a chat message is small; reject anything huge
+
+
+def _token():
+    # Read at request time so tests/cloud settings always apply.
+    return os.environ.get("JARVIS_TOKEN", "")
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send_json(self, code: int, payload: dict) -> None:
-        body = json.dumps(payload).encode("utf-8")
+    server_version = "JARVIS"
+
+    def _send_json(self, code, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
-    def _authorized(self) -> bool:
-        if not TOKEN:
+    def _authorized(self):
+        token = _token()
+        if not token:
             return True  # localhost-only mode; see --host guard in main()
-        return self.headers.get("Authorization", "") == f"Bearer {TOKEN}"
+        given = self.headers.get("Authorization", "")
+        return hmac.compare_digest(given, "Bearer " + token)
 
     def do_GET(self):  # noqa: N802 - http.server naming
-        if self.path == "/health":
+        path = self.path.split("?")[0]
+        if path == "/health":
             self._send_json(200, {"status": "ok", "service": "jarvis"})
-        elif self.path in {"/", "/index.html"}:
+        elif path in {"/", "/index.html"}:
             page = Path(__file__).resolve().parent / "web" / "index.html"
             try:
                 body = page.read_bytes()
@@ -55,45 +68,60 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
         else:
             self._send_json(404, {"error": "not found"})
 
     def do_POST(self):  # noqa: N802 - http.server naming
-        if self.path != "/command":
+        path = self.path.split("?")[0]
+        if path not in {"/command", "/api/chat"}:
             self._send_json(404, {"error": "not found"})
             return
         if not self._authorized():
-            self._send_json(401, {"error": "unauthorized"})
+            self._send_json(401, {"error": "unauthorized - token one"})
             return
         try:
             length = int(self.headers.get("Content-Length", 0))
+            if length > _MAX_BODY:
+                self._send_json(413, {"error": "message too large"})
+                return
             data = json.loads(self.rfile.read(length) or b"{}")
             message = str(data.get("message", ""))
         except (ValueError, json.JSONDecodeError):
-            self._send_json(400, {"error": "send JSON like {\"message\": \"time\"}"})
+            self._send_json(
+                400, {"error": 'send JSON like {"message": "welawa"}'})
             return
         self._send_json(200, {"reply": respond(message)})
 
-    def log_message(self, *args):  # keep the terminal quiet
+    def log_message(self, *args):  # keep the terminal quiet, no tracking
         pass
 
 
-def main() -> None:
+def make_server(host, port):
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def main():
     parser = argparse.ArgumentParser(description="JARVIS web server")
     # Cloud hosts set PORT and expect the app on all interfaces.
     cloud_port = os.environ.get("PORT")
-    parser.add_argument("--host", default="0.0.0.0" if cloud_port else "127.0.0.1")
-    parser.add_argument("--port", type=int, default=int(cloud_port or 8765))
+    parser.add_argument("--host",
+                        default="0.0.0.0" if cloud_port else "127.0.0.1")
+    parser.add_argument("--port", type=int,
+                        default=int(cloud_port or 8765))
     args = parser.parse_args()
 
-    if args.host not in {"127.0.0.1", "localhost"} and not TOKEN:
+    if args.host not in {"127.0.0.1", "localhost"} and not _token():
         raise SystemExit(
-            "Refusing to listen beyond this computer without JARVIS_TOKEN set."
+            "Refusing to listen beyond this computer without "
+            "JARVIS_TOKEN set. Token eka environment variable ekak "
+            "widihata danna, code eke danna epa."
         )
-    server = HTTPServer((args.host, args.port), Handler)
-    print(f"JARVIS server on http://{args.host}:{args.port} (Ctrl+C to stop)")
+    server = make_server(args.host, args.port)
+    print("JARVIS server on http://%s:%d (Ctrl+C to stop)"
+          % (args.host, args.port))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

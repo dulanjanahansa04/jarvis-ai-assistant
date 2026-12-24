@@ -1,0 +1,84 @@
+"""Sinhala language lock for JARVIS.
+
+Lesson from the earlier Emergent build: replies mixed languages and
+Sinhala did not work properly because there was no language lock.
+
+Rule here is simple and strict - mirror the user, never mix:
+- Sinhala script in  -> reply in Sinhala script
+- Singlish in        -> reply in Singlish (Sinhala in Roman letters)
+- English in         -> reply in English
+
+Every module that talks to the user (commands, brain, model adapters,
+error messages) asks this module which language to use.
+"""
+
+import re
+
+SINHALA = "si"        # Sinhala script
+SINGLISH = "singlish"  # Sinhala written in Roman letters
+ENGLISH = "en"
+
+_SINHALA_CHARS = re.compile(r"[\u0D80-\u0DFF]")
+
+# Common Singlish words. One strong word is enough; these are words an
+# English sentence would not normally contain.
+_SINGLISH_WORDS = {
+    "mata", "oya", "oyata", "oyage", "mama", "mage", "mokakda", "mokadda",
+    "kohomada", "kohoma", "kawadda", "kawada", "kiyanna", "kiyala",
+    "karanna", "karala", "thiyenawa", "thiyenne", "thiyaganna", "naha",
+    "nae", "neda", "ow", "hari", "hoda", "hodai", "welawa", "ada",
+    "heta", "iye", "udaw", "udawwak", "mathaka", "satahan", "balanna",
+    "penwanna", "denna", "ganna", "yanna", "enna", "wada", "wade",
+    "puluwanda", "puluwan", "one", "ona", "epa", "bohoma", "sthuthi",
+    "ayubowan", "suba", "dawasak", "raathriyak", "kema", "salli",
+    "gedara", "amma", "thaththa", "aiya", "akka", "malli", "nangi",
+    "yaluwa", "yaluwane", "eka", "eke", "ekak", "meka", "ara", "me",
+    "dan", "passe", "kalin", "aluth", "parana", "loku", "podi",
+    "iwarai", "iwara", "kiyada", "kawda", "kawuda", "monawada",
+    "amathaka", "satahana", "satahan", "dinaya", "therenne",
+}
+
+
+def detect(text):
+    """Return 'si', 'singlish' or 'en' for the user's message."""
+    if not text:
+        return SINGLISH
+    if _SINHALA_CHARS.search(text):
+        return SINHALA
+    words = set(re.findall(r"[a-z']+", text.lower()))
+    if words & _SINGLISH_WORDS:
+        return SINGLISH
+    return ENGLISH
+
+
+def pick(lang, si, singlish, en):
+    """Choose the reply text for a language. Keeps replies unmixed."""
+    if lang == SINHALA:
+        return si
+    if lang == SINGLISH:
+        return singlish
+    return en
+
+
+# The lock given to any plugged-in AI model. This is the exact fix for
+# the Emergent failure: the model is told, in every request, to answer
+# in the user's language only.
+def system_prompt(lang):
+    base = (
+        "You are JARVIS, Dulanjan's private personal assistant. "
+        "Be brief, practical and friendly. "
+        "Never invent facts about Dulanjan. "
+        "Never ask for passwords, API keys or bank details. "
+    )
+    if lang == SINHALA:
+        return base + (
+            "LANGUAGE LOCK: Reply ONLY in Sinhala script. "
+            "Do not mix English words except proper names."
+        )
+    if lang == SINGLISH:
+        return base + (
+            "LANGUAGE LOCK: Reply ONLY in Singlish (Sinhala written in "
+            "Roman letters, e.g. 'Hari, mama eka karannam'). "
+            "Do not reply in English and do not use Sinhala script."
+        )
+    return base + "LANGUAGE LOCK: Reply ONLY in English."

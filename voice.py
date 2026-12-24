@@ -1,46 +1,52 @@
-"""JARVIS voice mode (Phase 2).
+"""JARVIS voice mode (optional, offline).
 
 Run with:  python voice.py
-Press Enter, speak, and JARVIS answers in text and out loud.
-Type 'exit' and press Enter to quit. Voice is fully offline;
-install the optional voice libraries first:
-    pip install -r requirements-voice.txt
+Press Enter, speak, JARVIS answers in text and out loud.
+Voice is a separate optional layer: if the speech libraries are not
+installed, JARVIS explains and text mode keeps working - voice must
+never break the core. Install: pip install -r requirements-voice.txt
+Windows 7 Sinhala TTS note: eSpeak-NG is silent there; classic
+eSpeak 1.48 works (see core/tts.py).
 """
 
 from core import stt, tts
 from core.engine import respond
 
 
-def main() -> None:
+def main():
     engine = stt.available_engine()
     if engine is None:
-        print(
-            "No offline speech engine installed yet.\n"
-            "Run: pip install -r requirements-voice.txt\n"
-            "Text mode still works: python app.py"
-        )
+        print("Offline speech engine ekak install wela na.")
+        print("Install karanna: pip install -r requirements-voice.txt")
+        print("Text mode eka digatama wada karanawa: python app.py")
+        print("Phone eken nam web page eke mic button eka use karanna.")
         return
-    print(f"JARVIS voice mode ({engine}). Press Enter and speak. Type 'exit' to quit.")
+    print("JARVIS voice mode (%s). Enter obala katha karanna. "
+          "'exit' type karala nawaththanna." % engine)
     while True:
         try:
-            typed = input("Press Enter to speak: ").strip().lower()
+            typed = input("Enter obanna katha karanna: ").strip().lower()
         except (EOFError, KeyboardInterrupt):
-            print("\nGoodbye.")
+            print("\nHari, parissamin inna.")
             break
         if typed in {"exit", "quit"}:
-            print("Goodbye.")
+            print("Hari, parissamin inna.")
             break
         try:
             heard = stt.listen()
         except stt.SpeechUnavailable as exc:
-            print(f"JARVIS: {exc}")
+            print("JARVIS: %s" % exc)
             break
-        if not heard:
-            print("JARVIS: I didn't catch that. Try again.")
+        except Exception:  # mic problems must not crash JARVIS
+            print("JARVIS: Mic eken ahenne na. Ayeth try karanna, "
+                  "nathnam text walin type karanna.")
             continue
-        print(f"You said: {heard}")
+        if not heard:
+            print("JARVIS: Mata ahenne na. Ayeth kiyanna.")
+            continue
+        print("You said: %s" % heard)
         reply = respond(heard)
-        print(f"JARVIS: {reply}")
+        print("JARVIS: %s" % reply)
         tts.speak(reply)
 
 

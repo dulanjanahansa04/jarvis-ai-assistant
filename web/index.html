@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="si">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -31,7 +31,7 @@
 <div id="chat"></div>
 <form id="form">
   <button type="button" class="secondary" id="mic" title="Speak">🎙️</button>
-  <input type="text" id="text" placeholder="Type or speak... e.g. help" autocomplete="off">
+  <input type="text" id="text" placeholder="Type karanna ho katha karanna... udaw" autocomplete="off">
   <button type="submit">Send</button>
 </form>
 <script>
@@ -65,7 +65,7 @@ async function send(message) {
     body: JSON.stringify({ message })
   });
   if (res.status === 401) {
-    token = prompt('Enter your JARVIS token:') || '';
+    token = prompt('Oyage JARVIS token eka danna:') || '';
     sessionStorage.setItem('jarvis_token', token);
     res = await fetch('/command', {
       method: 'POST',
@@ -75,7 +75,7 @@ async function send(message) {
     });
   }
   const data = await res.json().catch(() => ({}));
-  const reply = data.reply || 'Something went wrong. Try again.';
+  const reply = data.reply || 'Podi prashnayak una. Ayeth try karanna.';
   add('jarvis', reply);
   speakOut(reply);
 }
@@ -87,16 +87,16 @@ document.getElementById('form').addEventListener('submit', e => {
 
 document.getElementById('mic').addEventListener('click', () => {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Rec) { add('jarvis', 'Voice input is not supported in this browser. Try Chrome.'); return; }
+  if (!Rec) { add('jarvis', 'Me browser eke voice wada na. Chrome try karanna, nathnam type karanna.'); return; }
   const rec = new Rec();
   rec.lang = 'si-LK';
   rec.interimResults = false;
   rec.onresult = e => send(e.results[0][0].transcript);
-  rec.onerror = () => add('jarvis', 'I could not hear that. Try again.');
+  rec.onerror = () => add('jarvis', 'Mata ahenne na. Ayeth try karanna.');
   rec.start();
 });
 
-add('jarvis', "Hello. I'm JARVIS. Type 'help' or tap the microphone and speak.");
+add('jarvis', "Ayubowan! Mama JARVIS. 'udaw' kiyala type karanna, nathnam mic eka obala katha karanna.");
 </script>
 </body>
 </html>

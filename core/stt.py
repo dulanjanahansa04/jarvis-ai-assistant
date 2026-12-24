@@ -1,12 +1,13 @@
-"""Offline speech-to-text for JARVIS.
+"""Offline speech-to-text for JARVIS. Optional; never breaks text.
 
 Local engines only - voice must work without internet:
 1. faster-whisper (multilingual, incl. Sinhala; heavier, best quality)
 2. vosk (very light, small models; language depends on the model)
 
-If neither is installed, JARVIS says so clearly and keeps working
-with text instead of crashing. Install options are in
-requirements-voice.txt.
+If neither is installed, JARVIS says so clearly (in Singlish and
+English) and keeps working with text instead of crashing. Install
+options are in requirements-voice.txt. On the phone web page, the
+browser's own microphone button works without any of this.
 """
 
 import os
@@ -38,7 +39,7 @@ def record(seconds: float = 5.0, sample_rate: int = 16000):
         import sounddevice as sd
     except ImportError as exc:
         raise SpeechUnavailable(
-            "Microphone support is not installed. "
+            "Microphone support eka install wela na. "
             "Run: pip install -r requirements-voice.txt"
         ) from exc
     frames = int(seconds * sample_rate)
@@ -52,8 +53,9 @@ def transcribe(audio, language: str = None) -> str:
     engine = available_engine()
     if engine is None:
         raise SpeechUnavailable(
-            "No offline speech engine installed. "
-            "Run: pip install -r requirements-voice.txt"
+            "Offline speech engine ekak install wela na. "
+            "Run: pip install -r requirements-voice.txt "
+            "(text mode eka digatama wada karanawa)"
         )
     if engine == "faster-whisper":
         from faster_whisper import WhisperModel
