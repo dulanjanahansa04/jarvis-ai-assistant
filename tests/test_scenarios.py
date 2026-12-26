@@ -1538,3 +1538,65 @@ class TestBatchEverydayRequests(_ScenarioBase):
             self.assertIn("router", reply.lower(), phrase)
             self.assertNotIn("therenne na", reply.lower(), phrase)
             self.assertNotIn("don't understand", reply.lower(), phrase)
+
+
+class TestJobInterviewVisaBatch(_ScenarioBase):
+    """Job/interview/visa batch (2026-12-27): "mata job ekak
+    hoyanna" was hijacked by the "... hoyanna" search suffix;
+    interview/visa asks teach-fell-back when the API was down.
+    Local help answers instead; the API brain still wins when
+    it is up (see API_PHRASES), and Kali jobs / fact recall /
+    explicit search are not hijacked."""
+
+    def test_job_search_not_search_hijack(self):
+        for phrase in ("mata job ekak hoyanna udaw karanna",
+                       "Dubai wala job ekak hoyanne kohomada",
+                       "mata aluth job ekak one"):
+            reply = respond(phrase)
+            self.assertIn("CV", reply, phrase)
+            self.assertIn("salli gewanna epa", reply.lower(),
+                          phrase)
+            self.assertNotIn("mock answer", reply.lower(), phrase)
+            self.assertNotIn("kali agent", reply.lower(), phrase)
+            self.assertNotIn("kali job", reply.lower(), phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+        reply = respond("රැකියාවක් හොයන්නේ කොහොමද")
+        self.assertIn("CV", reply)
+        self.assertNotIn("therenne na", reply.lower())
+
+    def test_interview_tips(self):
+        for phrase in ("mata interview ekakata tips denna",
+                       "job interview tips denna",
+                       "interview ekata lasthi wenne kohomada"):
+            reply = respond(phrase)
+            self.assertIn("Interview tips", reply, phrase)
+            self.assertIn("practice", reply.lower(), phrase)
+            self.assertIn("CV", reply, phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+        reply = respond("interview tips")
+        self.assertIn("Interview tips", reply)
+        self.assertNotIn("don't understand", reply.lower())
+
+    def test_visa_gana(self):
+        for phrase in ("visa gana kiyanna",
+                       "Dubai visa gana wisthara kiyanna",
+                       "mata visa ekak ganna puluwanda"):
+            reply = respond(phrase)
+            self.assertIn("Visit visa", reply, phrase)
+            self.assertIn("official", reply.lower(), phrase)
+            self.assertIn("sponsor", reply.lower(), phrase)
+            self.assertNotIn("mock answer", reply.lower(), phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+        reply = respond("වීසා ගැන කියන්න")
+        self.assertIn("Visit visa", reply)
+        self.assertIn("නිල", reply)
+
+    def test_guards_not_hijacked(self):
+        reply = respond("kali jobs balanna")
+        self.assertIn("Kali agent", reply)
+        reply = respond("mage job eka mokakda")
+        self.assertIn("danne na", reply.lower())
+        self.assertNotIn("CV eka update", reply)
+        # Explicit search still searches.
+        reply = respond("hoyanna: Dubai jobs")
+        self.assertIn("Mock answer", reply)

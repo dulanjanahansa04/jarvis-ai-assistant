@@ -2049,6 +2049,175 @@ def _batch_everyday_reply(lang, lower):
     return None
 
 
+def _career_visa_topic(lower):
+    """Job-search / interview / visa topic, or None.
+
+    These are conversation, not commands: "mata job ekak
+    hoyanna" was hijacked by the "... hoyanna" internet-search
+    suffix, and "interview tips" / "visa gana kiyanna" fell
+    through an unavailable API brain to the teach fallback
+    (interface-test batch, 2026-12-27). Kali jobs, feature/tool
+    proposals and fact recall ("mage job eka mokakda") are not
+    this topic.
+    """
+    if "kali" in lower or "tool" in lower or "feature" in lower:
+        return None
+    if re.search(r"\binterview\b|සම්මුඛ", lower):
+        return "interview"
+    if re.search(r"\bvisa\b|වීසා", lower):
+        return "visa"
+    if re.search(r"\b(job|jobs|vacancy|vacancies|rakiya|rakia)\b|"
+                 r"රැකියා|රැකියාව", lower) and re.search(
+            r"\b(hoyanna|hoyala|hoyala denna|one|gana|kohomada|"
+            r"balanna|apply|udaw|ekak|vacancy|vacancies)\b|"
+            r"හොය|කොහොමද|ඕනේ", lower):
+        return "job"
+    if re.search(r"\bwada\s+(hoyanna|hoyala)\b", lower):
+        return "job"
+    return None
+
+
+def _career_visa_reply(lang, lower):
+    """Local job/interview/visa help when the API brain is down.
+
+    Honest limits: no live vacancies, no applying for him, no
+    invented visa fees/rules - official sources decide those.
+    """
+    topic = _career_visa_topic(lower)
+    if topic is None:
+        return None
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    if topic == "interview":
+        return pick(
+            "Interview tips:\n"
+            "1. Company එකයි job එකයි ගැන කලින් හොයලා බලන්න.\n"
+            "2. 'ඔබ ගැන කියන්න' ප්‍රශ්නයට විනාඩි 1ක උත්තරයක් "
+            "practice කරන්න - experience, skills, ඇයි මේ job එක "
+            "ඕනේ කියලා.\n"
+            "3. CV copies සහ passport/ID copies අරන් යන්න. "
+            "වෙලාවට කලින් යන්න, පිළිවෙළට අඳින්න.\n"
+            "4. දන්නේ නැති දෙයක් ඇහුවොත් බොරු කියන්න එපා; "
+            "ඉගෙන ගන්න කැමතියි කියලා කියන්න.\n"
+            "5. අන්තිමට ඔබත් ප්‍රශ්නයක් අහන්න - වැඩ වෙලාව, "
+            "training, salary date වගේ දේවල්.\n"
+            "ඕනේ නම් මම ඔබත් එක්ක mock interview එකක් "
+            "practice කරන්නම්.",
+            "Interview tips:\n"
+            "1. Company ekai job ekai gana kalin hoyala balanna.\n"
+            "2. 'Oya gana kiyanna' prashneta winadi 1ka "
+            "uththarayak practice karanna - experience, skills, "
+            "ai me job eka one kiyala.\n"
+            "3. CV copies saha passport/ID copies aran yanna. "
+            "Welawata kalin yanna, piliwelata andinna.\n"
+            "4. Danne nathi deyak ahuwoth boru kiyanna epa; "
+            "igena ganna kamathi kiyala kiyanna.\n"
+            "5. Anthimata oyath prashnayak ahanna - wada welawa, "
+            "training, salary date wage dewal.\n"
+            "One nam mama oyath ekka mock interview ekak "
+            "practice karannam.",
+            "Interview tips:\n"
+            "1. Research the company and the job first.\n"
+            "2. Practise a 1-minute answer to 'tell me about "
+            "yourself' - experience, skills, why this job.\n"
+            "3. Take CV copies and passport/ID copies. Arrive "
+            "early and dress neatly.\n"
+            "4. If you don't know something, don't lie; say you "
+            "are willing to learn.\n"
+            "5. Ask a question at the end - working hours, "
+            "training, salary date.\n"
+            "If you want, I can practise a mock interview "
+            "with you.")
+    if topic == "visa":
+        return pick(
+            "Visa ගැන මූලික දේවල්:\n"
+            "- Visit visa: කෙටි කාලයකට ඉන්න, වැඩ කරන්න බැහැ.\n"
+            "- Work/residence visa: employer/sponsor හරහා; UAE නම් "
+            "medical සහ Emirates ID වගේ steps තියෙනවා.\n"
+            "- සාමාන්‍යයෙන් ඕනේ documents: passport, photo, "
+            "sponsor/employer documents.\n"
+            "Rules සහ fees වෙනස් වෙන්න පුළුවන්, ඒ නිසා apply "
+            "කරන්න කලින් නිල government site එකෙන් හරි sponsor "
+            "ගෙන් හරි confirm කරන්න. Unofficial කෙනෙක්ට සල්ලි "
+            "දීලා visa ගන්න යන්න එපා, බොරු documents දාන්නත් එපා.\n"
+            "මට කියන්න: මොන රටටද, visit ද work ද? එතකොට හරි "
+            "steps ටික කියන්නම්.",
+            "Visa gana mulika dewal:\n"
+            "- Visit visa: keti kalayakata inna, wada karanna ba.\n"
+            "- Work/residence visa: employer/sponsor haraha; UAE "
+            "nam medical saha Emirates ID wage steps thiyenawa.\n"
+            "- Samanyayen one documents: passport, photo, "
+            "sponsor/employer documents.\n"
+            "Rules saha fees wenas wenna puluwan, e nisa apply "
+            "karanna kalin official government site eken hari "
+            "sponsor gen hari confirm karanna. Unofficial "
+            "kenekta salli deela visa ganna yanna epa, boru "
+            "documents dannath epa.\n"
+            "Mata kiyanna: mona ratatada, visit da work da? "
+            "Ethakota hari steps tika kiyannam.",
+            "Visa basics:\n"
+            "- Visit visa: a short stay; you cannot work on it.\n"
+            "- Work/residence visa: through an employer/sponsor; "
+            "in the UAE there are steps like a medical and an "
+            "Emirates ID.\n"
+            "- Documents usually needed: passport, photo, "
+            "sponsor/employer documents.\n"
+            "Rules and fees can change, so confirm on the "
+            "official government site or with the sponsor before "
+            "applying. Don't pay an unofficial person for a "
+            "visa, and don't submit false documents.\n"
+            "Tell me: which country, visit or work? Then I'll "
+            "give you the right steps.")
+    return pick(
+        "Job එකක් හොයන්න මෙහෙම කරන්න:\n"
+        "1. CV එක update කරන්න - experience, skills, phone/email "
+        "හරියට දාන්න.\n"
+        "2. Indeed, LinkedIn, Bayt, GulfTalent වගේ site වල ඔබේ "
+        "field එකට apply කරන්න. Company එකේ ඇත්ත website එකත් "
+        "බලන්න.\n"
+        "3. එකම CV එක හැම තැනටම යවන්නේ නැතුව, job එකට "
+        "ගැලපෙන විදියට පොඩ්ඩක් වෙනස් කරන්න.\n"
+        "4. Interview එකට කලින් company එක ගැන හොයලා බලන්න.\n"
+        "පරිස්සම් වෙන්න: job එකක් දෙන්නම් කියලා කලින් සල්ලි "
+        "ගෙවන්න කියන අයට සල්ලි ගෙවන්න එපා, passport original "
+        "එක දෙන්නත් එපා.\n"
+        "Live vacancies බලන්න මට බැහැ - site වල අලුත්ම ඒවා "
+        "බලන්න ඕනේ. මට කියන්න: මොන වගේ job එකක්ද ඕනේ, "
+        "කොහෙ රටකද? CV එකයි apply කරන විදියයි හදලා දෙන්න "
+        "මම උදව් කරන්නම්.",
+        "Job ekak hoyanna mehema karanna:\n"
+        "1. CV eka update karanna - experience, skills, "
+        "phone/email hariyata danna.\n"
+        "2. Indeed, LinkedIn, Bayt, GulfTalent wage site wala "
+        "oyage field ekata apply karanna. Company eke aththa "
+        "website ekath balanna.\n"
+        "3. Ekama CV eka hama thanatama yawanne nathuwa, job "
+        "ekata galapena widiyata poddak wenas karanna.\n"
+        "4. Interview ekata kalin company eka gana hoyala "
+        "balanna.\n"
+        "Parissam wenna: job ekak dennam kiyala kalin salli "
+        "gewanna kiyana ayata salli gewanna epa, passport "
+        "original eka dennath epa.\n"
+        "Live vacancies balanna mata ba - site wala aluthma "
+        "ewa balanna one. Mata kiyanna: mona wage job ekakda "
+        "one, kohe ratakada? CV ekai apply karana widiyai "
+        "hadala denna mama udaw karannam.",
+        "To find a job, do this:\n"
+        "1. Update your CV - experience, skills, correct "
+        "phone/email.\n"
+        "2. Apply in your field on sites like Indeed, "
+        "LinkedIn, Bayt and GulfTalent. Check the company's "
+        "real website too.\n"
+        "3. Don't send the same CV everywhere; adjust it a "
+        "little for each job.\n"
+        "4. Research the company before the interview.\n"
+        "Be careful: never pay money upfront to someone "
+        "promising a job, and don't hand over your original "
+        "passport.\n"
+        "I can't see live vacancies - check the newest ones "
+        "on those sites. Tell me: what kind of job, in which "
+        "country? I'll help with your CV and how to apply.")
+
+
 def handle(command):
     """Run one command and return JARVIS's reply. Returns 'EXIT' to quit."""
     text = (command or "").strip()
@@ -2800,8 +2969,11 @@ def handle(command):
     match = re.match(
         r"(.+?)\s+(?:gana\s+)?(?:hoyanna|search karanna|"
         r"hoyala balanna)$", text, re.IGNORECASE | re.DOTALL)
+    # "mata job ekak hoyanna" is asking for job-search help, not
+    # a web search for "mata job ekak" - conversation routing
+    # (API brain, then local career/visa help) handles it.
     if match and match.group(1).strip().lower() not in {
-            "mata", "eka", "meka"}:
+            "mata", "eka", "meka"} and not _career_visa_topic(lower):
         query = match.group(1).strip()
         if not search.enabled():
             return pick(
@@ -2935,10 +3107,16 @@ def handle(command):
     # taught - but personal questions ("mage phone eka koheda")
     # are not web-searchable; teach fallback instead.
     if _looks_like_question(text) and not re.match(
-            r"(mage|my|mata|heta mata)\b", lower):
+            r"(mage|my|mata|heta mata)\b", lower) \
+            and not _career_visa_topic(lower):
         found = _search_reply(lang, text)
         if found:
             return found
+    # Job/interview/visa help, locally, when the API brain is
+    # down - never the teach fallback for these ordinary asks.
+    career = _career_visa_reply(lang, lower)
+    if career:
+        return career
     # Unknown: remember it so "uththare: ..." can teach it.
     if "caption" in lower:
         ask = pick(
