@@ -8,9 +8,8 @@ Language lock: the reply language mirrors the user's language
 import re
 import socket
 import webbrowser
-from datetime import datetime
 
-from core import brain, health, language, memory, model, search
+from core import brain, clock, health, language, memory, model, search
 
 SITES = {
     "google": "https://www.google.com",
@@ -107,22 +106,42 @@ def is_online(timeout=2.0):
 
 
 def _time_reply(lang):
-    now = datetime.now()
+    # Dubai time by default (JARVIS_TZ), not the server's UTC.
+    now = clock.now()
     shown = now.strftime("%I:%M %p").lstrip("0")
     return language.pick(
-        lang, "දැන් වෙලාව %s." % shown, "Dan welawa %s." % shown,
-        "The time is %s." % shown)
+        lang,
+        "දැන් වෙලාව %s වල %s." % (clock.place(lang), shown),
+        "Dan welawa %s wala %s." % (clock.place(lang), shown),
+        "The time is %s in %s." % (shown, clock.place(lang)))
+
+
+def _place_time_reply(lang):
+    """'E kohe welawada?' - which place's time is that?"""
+    now = clock.now()
+    shown = now.strftime("%I:%M %p").lstrip("0")
+    return language.pick(
+        lang,
+        "මේ %s වෙලාව. දැන් %s වල %s."
+        % (clock.place(lang), clock.place(lang), shown),
+        "Me %s welawa. Dan %s wala %s."
+        % (clock.place(lang), clock.place(lang), shown),
+        "That's %s time. The time is %s in %s."
+        % (clock.place(lang), shown, clock.place(lang)))
 
 
 def _date_reply(lang):
-    now = datetime.now()
+    now = clock.now()
     if lang == language.SINHALA:
-        return "අද %s, %s." % (_DAYS_SI[now.weekday()],
-                               now.strftime("%Y-%m-%d"))
+        return "අද %s වල %s, %s." % (clock.place(lang),
+                                     _DAYS_SI[now.weekday()],
+                                     now.strftime("%Y-%m-%d"))
     if lang == language.SINGLISH:
-        return "Ada %s, %s." % (_DAYS_SINGLISH[now.weekday()],
-                                now.strftime("%Y-%m-%d"))
-    return "Today is " + now.strftime("%A, %d %B %Y") + "."
+        return "Ada %s wala %s, %s." % (clock.place(lang),
+                                        _DAYS_SINGLISH[now.weekday()],
+                                        now.strftime("%Y-%m-%d"))
+    return "Today in %s is %s." % (
+        clock.place(lang), now.strftime("%A, %d %B %Y"))
 
 
 def _teach_reply(lang, question, answer):
@@ -516,6 +535,17 @@ def handle(command):
 
     # --- fuzzy intents: word order / extra words still match ---
     words = set(re.findall(r"[a-z']+", lower))
+    # Which place/country is that time? ("E kohe welawada?",
+    # "E mona rate welawada?") - answer the place, not just repeat.
+    if ("welawa" in lower or "වෙලාව" in lower) and any(
+            w in lower for w in ("kohe", "mona rate", "mona rataka",
+                                 "kawada rate", "කොහේ", "මොන රටේ",
+                                 "මොන රටක")):
+        return _place_time_reply(lang)
+    if "time" in words and any(
+            w in words for w in ("country", "place", "timezone",
+                                 "zone")):
+        return _place_time_reply(lang)
     if "welawa" in lower or "වෙලාව" in lower or (
             "time" in words and "what" in words):
         return _time_reply(lang)

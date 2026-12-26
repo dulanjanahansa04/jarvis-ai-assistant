@@ -40,6 +40,11 @@ _SINGLISH_WORDS = {
     "kathawak", "supiri", "sandawak", "rathriyak",
     "igena", "ugannanna", "hoyanna", "hoyala", "uththare", "uththara", "waradi", "gath",
     "prashnaya", "hari",
+    # Question words from Dulanjan's 2026-12-26 screenshot:
+    # "E kohe welawada?" / "E mona rate welawada?" were read as English.
+    "kohe", "koheda", "mona", "rate", "rata", "rataka", "thana",
+    "thanaka", "welawada", "thiyenawada", "innawada", "yanawada",
+    "enawada", "karanawada", "danna", "dannawada",
 }
 
 

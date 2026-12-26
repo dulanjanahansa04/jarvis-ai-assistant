@@ -8,9 +8,8 @@ later through core/model.py without touching this file or the core.
 """
 
 import re
-from datetime import datetime
 
-from core import language, memory
+from core import clock, language, memory
 
 _GREETINGS = {
     "hello", "hi", "hey", "ayubowan", "ආයුබෝවන්", "හායි",
@@ -55,7 +54,7 @@ _NAME_ASK = ("mage nama mokakda", "mage nama mokadda", "what is my name",
 
 
 def _day_part_reply(lang):
-    hour = datetime.now().hour
+    hour = clock.now().hour  # Dubai time, not server UTC
     if hour < 12:
         return language.pick(lang, "සුබ උදෑසනක්", "Suba udasanak",
                              "Good morning")

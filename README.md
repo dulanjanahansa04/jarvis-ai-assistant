@@ -79,6 +79,10 @@ prashnaye wachana witharai DuckDuckGo / Wikipedia ekata yanne,
 memory ho notes yanne na. Search nawaththanna:
 `JARVIS_SEARCH=off` (ethakota sampurnayenma offline).
 
+Welawa saha dinaya Dubai welawen kiyanawa (cloud server eka UTC
+unath). Wena rataka welawa one nam `JARVIS_TZ=Asia/Colombo` wage
+dannna.
+
 Sinhala akurinuth puluwan: `වෙලාව`, `උදව්`, `මගේ නම මොකක්ද`.
 English walinuth puluwan: `time`, `help`.
 JARVIS uththara denne oya type karapu bhashawenma - bhasha mix
@@ -167,6 +171,7 @@ core/model.py     model interface eka (plug karanna)
 core/models/      rwkv.py / gpt4all.py / api.py (DeepSeek) / rule.py
 core/memory.py    local JSON memory (database one na)
 core/search.py    internet search (keyless, JARVIS_SEARCH=off puluwan)
+core/clock.py     Dubai welawa (JARVIS_TZ, default Asia/Dubai)
 core/health.py    diagnose + safe auto-repair
 core/stt.py       offline katha ahenna (optional)
 core/tts.py       offline katha karanna (optional, eSpeak fallback)

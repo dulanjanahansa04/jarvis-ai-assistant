@@ -28,7 +28,7 @@ os.environ.pop("JARVIS_API_KEY", None)
 # Tests never hit the real internet; search tests mock it.
 os.environ["JARVIS_SEARCH"] = "off"
 
-from core import (brain, commands, health, language, memory,
+from core import (brain, clock, commands, health, language, memory,
                   model, search, stt, tts)  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
 from core.engine import respond  # noqa: E402
@@ -129,6 +129,51 @@ class TestSmallTalkAndFuzzy(unittest.TestCase):
         reply = handle("xyzzy plugh mata")
         self.assertIn("therenne na", reply)
         self.assertIn("welawa kiyada", reply)
+
+
+class TestDubaiTime(unittest.TestCase):
+    """2026-12-26 screenshot: UTC 1:09 AM shown, Dubai was 5:10 AM;
+    'E kohe welawada?' got an English reply."""
+
+    def test_clock_converts_utc_to_dubai(self):
+        from datetime import datetime, timezone
+        utc = datetime(2026, 12, 26, 1, 10, tzinfo=timezone.utc)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("JARVIS_TZ", None)
+            dubai = clock.now(utc_now=utc)
+        self.assertEqual((dubai.hour, dubai.minute), (5, 10))
+        self.assertEqual(clock.place("singlish"), "Dubai")
+
+    def test_clock_env_override_and_fixed_fallback(self):
+        from datetime import datetime, timezone
+        utc = datetime(2026, 12, 26, 1, 10, tzinfo=timezone.utc)
+        with mock.patch.dict(os.environ,
+                             {"JARVIS_TZ": "Asia/Colombo"}):
+            self.assertEqual(clock.now(utc_now=utc).hour, 6)
+            self.assertEqual(clock.place("singlish"), "Sri Lanka")
+        # Fixed-offset fallback works even without zoneinfo/tzdata.
+        with mock.patch.object(clock, "ZoneInfo", None), \
+                mock.patch.dict(os.environ,
+                                {"JARVIS_TZ": "Asia/Dubai"}):
+            self.assertEqual(clock.now(utc_now=utc).hour, 5)
+
+    def test_time_reply_names_dubai(self):
+        self.assertIn("Dubai wala", handle("Dan welawa kiyada"))
+        self.assertIn("Dubai", handle("time"))
+        self.assertIn("Dubai wala", handle("ada dinaya mokakda"))
+
+    def test_screenshot_phrases_are_singlish(self):
+        for phrase in ("E kohe welawada?", "E mona rate welawada?"):
+            self.assertEqual(language.detect(phrase),
+                             language.SINGLISH)
+            reply = handle(phrase)
+            self.assertIn("Me Dubai welawa", reply)
+            self.assertNotIn("The time is", reply)
+
+    def test_place_time_sinhala_and_english(self):
+        self.assertIn("ඩුබායි", handle("ඒ කොහේ වෙලාවද?"))
+        self.assertIn("Dubai time",
+                      handle("what country is that time in?"))
 
 
 class TestMemoryNotesReminders(unittest.TestCase):
