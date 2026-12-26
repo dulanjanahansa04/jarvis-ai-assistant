@@ -47,6 +47,8 @@ _SINGLISH_WORDS = {
     "enawada", "karanawada", "danna", "dannawada",
     # History commands: "history makanna", "api kalin katha kale..."
     "makanna", "makuwa", "kalin", "katha", "kale", "monada",
+    "patanganna", "patan", "nawatha", "apahu", "kathakarapu",
+    "karapu",
 }
 
 
@@ -92,6 +94,20 @@ def system_prompt(lang):
         "also approves it for real - never tell him the card is "
         "somewhere vague, never say he must tap the card, and "
         "never claim chat approval does not work. "
+        "NEVER invent a proposal number, approval card or file "
+        "path: only the JARVIS system creates real proposals and "
+        "shows their real number. If a feature request reaches "
+        "you without a system proposal, do not claim one was "
+        "created - ask Dulanjan to say 'proposal ekak hadanna: "
+        "<feature eka>' so the system creates it for real. "
+        "HISTORY RULE: The recent conversation history is "
+        "provided with every request and is permanent. When "
+        "Dulanjan refers to what was discussed before (e.g. "
+        "'kalin karapu eka nawatha patanganna' - resume the "
+        "previous thing), use that history: name the previous "
+        "topic specifically and continue it. Never ask what to "
+        "do, never act as if you forgot, and never suggest an "
+        "unrelated new topic instead of resuming. "
     )
     if lang == SINHALA:
         return base + (

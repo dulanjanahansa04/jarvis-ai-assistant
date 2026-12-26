@@ -179,7 +179,11 @@ def create_proposal(title, explanation, files, risks="", request=""):
         else:
             break
     memory._save(data)
-    return dict(proposal)
+    stored = get_proposal(new_id)
+    if stored is None:
+        raise ProposalError(
+            "Proposal eka save une na. Ayeth try karanna.")
+    return stored
 
 
 def all_proposals():
@@ -188,9 +192,23 @@ def all_proposals():
 
 
 def get_proposal(proposal_id):
-    for proposal in all_proposals():
+    items = all_proposals()
+    for proposal in items:
         if proposal.get("id") == proposal_id:
             return proposal
+    # Legacy/offset ids: Dulanjan approves by the number he was
+    # shown. If no exact id, map small numbers by pending order,
+    # then by stored order, so a shown #2 can still be approved.
+    try:
+        number = int(proposal_id)
+    except (TypeError, ValueError):
+        return None
+    pending = [p for p in items if p.get("status") in
+               ("pending", "approved_awaiting_token", "apply_failed")]
+    if 1 <= number <= len(pending):
+        return pending[number - 1]
+    if 1 <= number <= len(items):
+        return items[number - 1]
     return None
 
 
@@ -307,6 +325,7 @@ def approve_proposal(proposal_id, lang=language.SINGLISH):
         return pick("ඒ අංකයේ proposal එකක් නැහැ.",
                     "E ankaye proposal ekak na.",
                     "There is no proposal with that number.")
+    proposal_id = proposal.get("id", proposal_id)
     if proposal.get("status") not in ("pending",
                                       "approved_awaiting_token",
                                       "apply_failed"):
@@ -390,6 +409,7 @@ def reject_proposal(proposal_id, lang=language.SINGLISH):
         return pick("ඒ අංකයේ proposal එකක් නැහැ.",
                     "E ankaye proposal ekak na.",
                     "There is no proposal with that number.")
+    proposal_id = proposal.get("id", proposal_id)
     if proposal.get("status") == "applied":
         return pick("Proposal #%d දැනටමත් apply වෙලා." % proposal_id,
                     "Proposal #%d danatamath apply wela." % proposal_id,

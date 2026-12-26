@@ -354,8 +354,10 @@ def _proposals_list_reply(lang):
 
 _FEATURE_PATTERNS = (
     # "photo tool ekak add karanna", "tool ekak add karaganna"
-    r"\b(tool|feature|option|function)\b.*\b(add|දාන්න|එකතු)",
-    r"\b(add|දාන්න)\b.*\b(tool|feature|option|function)\b",
+    r"\b(tool|feature|option|function|plugin)\b.*\b(add|hadanna|hadala|දාන්න|එකතු)",
+    r"\b(add|hadanna|hadala|දාන්න)\b.*\b(tool|feature|option|function|plugin)\b",
+    r"(tool|feature|option|function|plugin) (එක|එකක්).*(හදන්න|දාන්න|එකතු)",
+    r"(හදන්න|දාන්න).*(tool|feature|option|function|plugin)",
     # "photo hadanna puluwan widiyata hadanna / puluwan wenna hadanna"
     r"puluwan (widiyata|wenna) hadanna",
     r"පුළුවන් (විදියට|වෙන්න) හදන්න",
@@ -370,7 +372,20 @@ _FEATURE_PATTERNS = (
 
 
 def _is_feature_request(lower):
-    return any(re.search(p, lower) for p in _FEATURE_PATTERNS)
+    if any(re.search(p, lower) for p in _FEATURE_PATTERNS):
+        return True
+    # "Ow, eka hadanna" right after JARVIS suggested a tool/feature:
+    # the suggestion is in history, so treat the yes as the request.
+    if re.match(r"(ow|hari|yes|ඔව්|හරි)\b.*\b(hadanna|add karanna|හදන්න)\b", lower):
+        history = memory.all_history()
+        if history:
+            # History turns store the reply under "jarvis"
+            # (memory.add_history), not "reply".
+            last = str(history[-1].get("jarvis", "") or
+                       history[-1].get("reply", "")).lower()
+            if any(w in last for w in ("tool", "feature", "proposal")):
+                return True
+    return False
 
 
 def _feature_request_reply(lang, request):
@@ -383,6 +398,141 @@ def _feature_request_reply(lang, request):
             "Proposal eka hadanna bari una: %s" % exc,
             "Could not create the proposal: %s" % exc)
     return proposals.summary_text(proposal, lang)
+
+
+# --- resume: "kalin karapu eka nawatha patanganna" -----------------------
+# Dulanjan, 2026-12-26: "Kalin kathakarapu eke thiyenne eka nawatha
+# patanganna." JARVIS asked what to do and suggested a Wi-Fi tool
+# instead of recalling the previous topic. History is permanent, so
+# a resume request must never fall through to the API brain guessing:
+# find the last substantive topic in history and continue THAT.
+_RESUME_PATTERNS = (
+    r"(kalin|kalinma)\b.*(patanganna|patangamu|patan ganna|"
+    r"patan gamu|continue|idiri karanna|karagena yanna)",
+    r"(nawatha|apahu|ayeth|aayeth)\b.*(patanganna|patangamu|"
+    r"patan ganna|patan gamu|continue)",
+    r"(patanganna|patangamu|patan ganna)\b.*(kalin|nawatha|apahu)",
+    r"kalin (karapu|kathakarapu|katha karapu) eka\b",
+    r"\bcontinue\b.*\b(karanna|ekata|that|it|please)\b",
+    r"^continue[.!?]*$",
+    r"where (did|were) we (leave|left)",
+    r"(කලින්|නැවත|ආපහු).*(පටන් ගන්න|පටන් ගමු|ඉදිරියට)",
+    r"කලින් (කරපු|කතා කරපු) එක",
+)
+
+_TRIVIAL_TURNS = {
+    "ow", "hari", "hodai", "hondai", "sthuthi", "ayubowan", "hello",
+    "hi", "hey", "bye", "ok", "okay", "yes", "no", "epa", "udaw",
+    "help", "welawa", "time", "dinaya", "date", "status", "diagnose",
+    "privacy", "model", "history", "history balanna",
+    "proposals balanna", "proposal balanna",
+    "ඔව්", "හරි", "ආයුබෝවන්", "උදව්",
+}
+
+
+def _is_resume_request(lower):
+    # "kalin katha kale mokakda?" / "...balanna" is recall/view,
+    # not resume - unless he also says patanganna.
+    if "patanganna" not in lower and "patan ganna" not in lower \
+            and "පටන් ගන්න" not in lower and any(
+                w in lower for w in ("mokakda", "mokadda", "balanna",
+                                     "මොකක්ද", "බලන්න")):
+        return False
+    return any(re.search(p, lower) for p in _RESUME_PATTERNS)
+
+
+def _last_substantive_turn():
+    """Newest history turn worth resuming, or None.
+
+    Skips greetings, acks, commands, proposal approve/reject/list
+    and earlier resume/recall turns - the topic is what Dulanjan
+    actually asked about before those.
+    """
+    for turn in reversed(memory.all_history()):
+        user = str(turn.get("user", "")).strip()
+        lower = user.lower().strip(".!?…").strip()
+        if not lower or lower in _TRIVIAL_TURNS:
+            continue
+        if _is_resume_request(lower):
+            continue
+        if re.match(r"proposal\s+#?\d+", lower):
+            continue
+        if any(p in lower for p in (
+                "kalin katha kale", "history balanna",
+                "history makanna", "proposals balanna")):
+            continue
+        if len(lower.split()) < 3 and not _is_feature_request(lower):
+            continue
+        return turn
+    return None
+
+
+def _resume_reply(lang):
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    turn = _last_substantive_turn()
+    if turn is None:
+        return pick(
+            "අපි කලින් කතා කරපු දෙයක් history එකේ නැහැ තාම. "
+            "මොකක්ද පටන් ගන්න ඕනේ කියන්න.",
+            "Api kalin katha karapu deyak history eke na thama. "
+            "Mokakda patan ganna one kiyanna.",
+            "There's no previous topic in my history yet. "
+            "Tell me what to start.")
+    topic = _short(turn.get("user", ""), 200)
+    recall = pick(
+        "හරි, මතකයි. අපි කලින් කතා කළේ මේ ගැන: \"%s\". "
+        "එතනින් නැවත පටන් ගන්නවා." % topic,
+        "Hari, mathakai. Api kalin katha kale me gana: \"%s\". "
+        "Ethen nawatha patan gannawa." % topic,
+        "I remember. We were talking about: \"%s\". "
+        "Continuing from there." % topic)
+    # Feature topic: continue it for real - a pending proposal for
+    # it if one exists, otherwise create the real proposal now.
+    if _is_feature_request(topic.lower()):
+        topic_words = set(re.findall(r"[a-z]+", topic.lower()))
+        for item in proposals.pending_proposals():
+            item_words = set(re.findall(
+                r"[a-z]+",
+                (str(item.get("title", "")) + " " +
+                 str(item.get("request", ""))).lower()))
+            if topic_words & item_words - {
+                    "tool", "eka", "ekak", "add", "karanna", "hadanna"}:
+                return recall + "\n" + pick(
+                    "ඒකට Proposal #%d දැනටමත් pending තියෙනවා. "
+                    "Page එකේ card එක බලලා approve කරන්න, නැත්නම් "
+                    "'proposal %d allow karanna' කියන්න."
+                    % (item.get("id"), item.get("id")),
+                    "Ekata Proposal #%d danatamath pending thiyenawa. "
+                    "Page eke card eka balala approve karanna, "
+                    "nathnam 'proposal %d allow karanna' kiyanna."
+                    % (item.get("id"), item.get("id")),
+                    "Proposal #%d for that is already pending. "
+                    "Review the card on the page, or say 'proposal "
+                    "%d allow karanna'."
+                    % (item.get("id"), item.get("id")))
+        return recall + "\n" + _feature_request_reply(lang, topic)
+    # Conversation topic: let the API brain continue it with the
+    # topic named explicitly (history context goes with it), but
+    # the recall line above is ours, so it can never sound like
+    # JARVIS forgot. Offline: summarize where we left off.
+    if model.api_configured():
+        reply, _note = model.try_generate(
+            "Kalin katha karapu eka nawatha patanganna. Api "
+            "nawathune me gana: Dulanjan kiwwe \"%s\", mama kiwwe "
+            "\"%s\". Ethen idan continue karanna. Mokakda karanne "
+            "kiyala ahannepa, kalin topic eka mathaka na wage "
+            "katha karannepa."
+            % (topic, _short(turn.get("jarvis", ""), 300)), lang)
+        if reply:
+            return recall + "\n" + reply
+    return recall + "\n" + pick(
+        "මම අන්තිමට කිව්වේ: \"%s\"\nඑතනින් ඉදිරියට යමු - ඊළඟට "
+        "මොකක්ද කරන්න ඕනේ?" % _short(turn.get("jarvis", ""), 300),
+        "Mama anthimata kiwwe: \"%s\"\nEthen idiriyata yamu - "
+        "ilagata mokakda karanna one?"
+        % _short(turn.get("jarvis", ""), 300),
+        "I last said: \"%s\"\nLet's continue from there - what "
+        "next?" % _short(turn.get("jarvis", ""), 300))
 
 
 def _looks_like_question(text):
@@ -532,6 +682,10 @@ def handle(command):
             % count,
             "Done, conversation history erased (%d turns). What "
             "you taught me and asked me to remember stays." % count)
+    # Resume beats recall/API: "kalin karapu eka nawatha
+    # patanganna" continues the last topic from permanent history.
+    if _is_resume_request(lower):
+        return _resume_reply(lang)
     if any(p in lower for p in (
             "kalin katha kale", "kalin katha karapu",
             "api katha kale", "api katha karapu",

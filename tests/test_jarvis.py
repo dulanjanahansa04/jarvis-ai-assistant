@@ -1043,6 +1043,47 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertIn("NEVER core/proposals.py", system)
         self.assertEqual(captured["payload"]["max_tokens"], 8000)
 
+    def test_wifi_tool_phrase_creates_real_proposal_2(self):
+        # Screenshot 2026-12-26: "Ow wifi tool eka hadanna" was not
+        # recognised, Gemini invented "Proposal #2" that was never
+        # stored, then approve said no such proposal.
+        os.environ["JARVIS_MODEL"] = "api"
+        os.environ["JARVIS_API_KEY"] = "test-key-not-real"
+        model._cache.clear()
+        self._make("Photo tool eka")
+        brain_reply = json.dumps({
+            "title": "Wi-Fi scanner tool eka",
+            "explanation": "Wi-Fi devices balanna puluwan.",
+            "risks": "Cloud eken local network ba.",
+            "files": [{"path": "core/wifi.py",
+                       "content": '"""Wi-Fi."""\n'}],
+        })
+        with mock.patch(
+                "core.models.api.urllib.request.urlopen",
+                return_value=_FakeApiResponse(
+                    {"choices": [{"message":
+                                  {"content": brain_reply}}]})):
+            reply = handle("Ow wifi tool eka hadanna")
+        self.assertIn("Proposal #2 haduwa", reply)
+        self.assertEqual(proposals.get_proposal(2)["status"],
+                         "pending")
+        reply = handle("Proposal 2 allow karanna.")
+        self.assertIn("approve kala", reply)
+        self.assertEqual(proposals.get_proposal(2)["status"],
+                         "approved_awaiting_token")
+
+    def test_legacy_offset_ids_approvable_by_shown_number(self):
+        self._make("Ekak")
+        self._make("Dekak")
+        data = memory._load()
+        data["proposals"][0]["id"] = 41
+        data["proposals"][1]["id"] = 42
+        memory._save(data)
+        reply = handle("Proposal 2 allow karanna.")
+        self.assertIn("approve kala", reply)
+        self.assertEqual(proposals.get_proposal(42)["status"],
+                         "approved_awaiting_token")
+
     def test_feature_request_without_api_explains(self):
         reply = handle("photo tool ekak add karanna")
         self.assertIn("Proposal eka hadanna bari una", reply)
@@ -1092,6 +1133,106 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data["proposal"]["status"], "rejected")
         self.assertIn("reject kala", data["reply"])
+
+
+class TestHistoryResume(unittest.TestCase):
+    """'Kalin karapu eka nawatha patanganna' resumes the last topic.
+
+    Screenshot 2026-12-26: Dulanjan said "Kalin kathakarapu eke
+    thiyenne eka nawatha patanganna." and JARVIS asked what to do /
+    suggested a Wi-Fi tool instead of recalling the previous topic.
+    Permanent history must be used, never guessed around.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="jarvis-resume-test-")
+        env = mock.patch.dict(os.environ, {
+            "JARVIS_DATA_DIR": self.tmp,
+            "JARVIS_SEARCH": "off",
+            "DATABASE_URL": "",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        for key in ("JARVIS_MODEL", "JARVIS_API_KEY",
+                    "JARVIS_GITHUB_TOKEN", "JARVIS_GITHUB_REPO"):
+            os.environ.pop(key, None)
+        model._cache.clear()
+        self.addCleanup(model._cache.clear)
+
+    def test_exact_phrase_resumes_wifi_feature_as_real_proposal(self):
+        os.environ["JARVIS_MODEL"] = "api"
+        os.environ["JARVIS_API_KEY"] = "test-key-not-real"
+        model._cache.clear()
+        memory.add_history("Ow wifi tool eka hadanna",
+                           "Hari, Proposal #2 haduwa.")
+        memory.add_history("Proposal 2 allow karanna.",
+                           "E ankaye proposal ekak na.")
+        brain_reply = json.dumps({
+            "title": "Wi-Fi scanner tool eka",
+            "explanation": "Wi-Fi devices balanna puluwan.",
+            "risks": "Cloud eken local network ba.",
+            "files": [{"path": "core/wifi.py",
+                       "content": '"""Wi-Fi."""\n'}],
+        })
+        with mock.patch(
+                "core.models.api.urllib.request.urlopen",
+                return_value=_FakeApiResponse(
+                    {"choices": [{"message":
+                                  {"content": brain_reply}}]})):
+            reply = handle(
+                "Kalin kathakarapu eke thiyenne eka nawatha "
+                "patanganna.")
+        # Recalls the specific previous topic, does not ask what.
+        self.assertIn("mathakai", reply)
+        self.assertIn("Ow wifi tool eka hadanna", reply)
+        self.assertNotIn("mokakda karanna one", reply.lower())
+        # And continues it for real: a stored pending proposal.
+        self.assertIn("Proposal #1 haduwa", reply)
+        self.assertEqual(proposals.get_proposal(1)["status"],
+                         "pending")
+
+    def test_resume_feature_with_pending_proposal_no_duplicate(self):
+        proposals.create_proposal(
+            "Photo tool eka", "Photo hadanna puluwan tool ekak.",
+            [{"path": "core/photo.py", "content": '"""Photo."""\n'}],
+            risks="Internet one.",
+            request="photo tool ekak add karanna")
+        memory.add_history("photo tool ekak add karanna",
+                           "Proposal #1 haduwa.")
+        reply = handle("kalin karapu eka apahu patanganna")
+        self.assertIn("photo tool ekak add karanna", reply)
+        self.assertIn("Proposal #1", reply)
+        self.assertIn("pending", reply)
+        self.assertEqual(len(proposals.all_proposals()), 1)
+
+    def test_resume_conversation_topic_offline_and_sinhala(self):
+        memory.add_history(
+            "mata gym plan ekak hadanna",
+            "Hari, sathiyata dawas 3k plan ekak haduwa.")
+        memory.add_history("hari", "Hari.")
+        reply = handle("apahu patanganna")
+        self.assertIn("mata gym plan ekak hadanna", reply)
+        self.assertIn("dawas 3k plan ekak", reply)
+        reply = handle("කලින් කරපු එක නැවත පටන් ගන්න")
+        self.assertIn("මතකයි", reply)
+        self.assertIn("mata gym plan ekak hadanna", reply)
+
+    def test_resume_without_history_is_honest(self):
+        memory.add_history("hari", "Hari.")
+        reply = handle("kalin karapu eka nawatha patanganna")
+        self.assertIn("history eke na thama", reply)
+
+    def test_recall_question_not_hijacked_by_resume(self):
+        memory.add_history("mata gym plan ekak hadanna", "Hari.")
+        reply = handle("api kalin katha kale mokakda?")
+        self.assertIn("Api kalin katha kale", reply)
+        self.assertIn("gym plan", reply)
+
+    def test_system_prompt_has_history_rule(self):
+        prompt = language.system_prompt(language.SINGLISH)
+        self.assertIn("HISTORY RULE", prompt)
+        self.assertIn("kalin karapu eka nawatha patanganna", prompt)
+        self.assertIn("Never ask what to do", prompt)
 
 
 if __name__ == "__main__":
