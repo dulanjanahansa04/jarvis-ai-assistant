@@ -49,6 +49,7 @@ _SINGLISH_WORDS = {
     "makanna", "makuwa", "kalin", "katha", "kale", "monada",
     "patanganna", "patan", "nawatha", "apahu", "kathakarapu",
     "karapu", "kare", "mathakada", "anthimata",
+    "ko", "thama", "nadda", "nedda", "penwanawada", "kochchara",
 }
 
 
@@ -113,7 +114,14 @@ def system_prompt(lang):
         "permanent history, proposals and facts - if one reaches "
         "you, answer from the provided history immediately, "
         "naming the actual previous topics with dates; never "
-        "say you do not remember. Keep replies short for speed. "
+        "say you do not remember. PROPOSAL STATUS RULE: Proposal "
+        "status comes only from JARVIS system data, never from "
+        "guessing: if a proposal was applied, there is NO "
+        "approval card anymore - never claim a card is waiting, "
+        "never say he must approve again, and never re-approve "
+        "an applied proposal. 'Kochchara welawada ... kiyala' "
+        "asks how long since he said it (elapsed time), not the "
+        "clock time. Keep replies short for speed. "
     )
     if lang == SINHALA:
         return base + (

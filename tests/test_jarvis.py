@@ -1488,5 +1488,72 @@ class TestFastRecallAndDelay(unittest.TestCase):
             self.assertEqual(len(creates), 1)
 
 
+class TestProposalStatusFollowups(unittest.TestCase):
+    """Screenshot phrases after Proposal #2 applied (2026-12-26).
+
+    Gemini claimed the card was still waiting, re-approved an
+    applied proposal, and answered clock time to an elapsed-time
+    question. Follow-ups must answer locally from real status.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="jarvis-status-test-")
+        env = mock.patch.dict(os.environ, {
+            "JARVIS_DATA_DIR": self.tmp, "JARVIS_SEARCH": "off"})
+        env.start(); self.addCleanup(env.stop)
+        os.environ.pop("DATABASE_URL", None)
+        for key in ("JARVIS_MODEL", "JARVIS_API_KEY"):
+            os.environ.pop(key, None)
+        model._cache.clear(); self.addCleanup(model._cache.clear)
+        proposals.create_proposal(
+            "WiFi tool eka", "WiFi details balanna.",
+            [{"path": "core/wifi.py",
+              "content": "# WiFi tool\n\n\ndef status():\n"
+                         "    return 'ok'\n"}],
+            request="wifi tool eka hadanna")
+        proposals._update(1, status="applied",
+                          commit_sha="fd5a93f7a2bc4e71ddba808a294167b3748a99fc")
+        # second proposal so latest is #2 like the screenshot
+        proposals.create_proposal(
+            "WiFi tool eka", "WiFi details balanna.",
+            [{"path": "core/wifi.py",
+              "content": "# WiFi tool\n\n\ndef status():\n"
+                         "    return 'ok'\n"}],
+            request="wifi tool eka hadanna")
+        proposals._update(2, status="applied",
+                          commit_sha="fd5a93f7a2bc4e71ddba808a294167b3748a99fc")
+        memory.add_history("wifi tool eka hadanna", "Proposal #2 haduwa")
+
+    def test_exact_screenshot_phrases(self):
+        for phrase in (
+                "Eka iwara unama oba mata eya penwanawada?",
+                "Ko thama nadda?",
+                "Ai dan mama allow kare?"):
+            reply = handle(phrase)
+            self.assertIn("Proposal #2", reply, phrase)
+            self.assertIn("apply wela iwarai", reply, phrase)
+            self.assertIn("fd5a93f", reply, phrase)
+            self.assertIn("card ekak na", reply, phrase)
+            self.assertNotIn("approve una", reply, phrase)
+
+    def test_elapsed_not_clock_time(self):
+        reply = handle(
+            "Hari karanna dan kochchara welawada mama oyata eka kiyala?")
+        self.assertIn("apply wela iwarai", reply)
+        self.assertIn("gi hin".replace(" ", ""), reply.replace(" ", ""))
+        self.assertNotIn("Dan welawa Dubai", reply)
+
+    def test_wifi_command_wired(self):
+        with mock.patch("core.wifi.status", return_value="TestNet"):
+            reply = handle("wifi")
+        self.assertIn("TestNet", reply)
+        self.assertIn("server", reply)
+
+    def test_prompt_status_rule(self):
+        prompt = language.system_prompt("singlish")
+        self.assertIn("PROPOSAL STATUS RULE", prompt)
+        self.assertIn("NO approval card", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

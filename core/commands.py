@@ -10,7 +10,7 @@ import socket
 import webbrowser
 
 from core import (brain, clock, health, language, memory, model,
-                  proposals, search)
+                  proposals, search, wifi)
 
 SITES = {
     "google": "https://www.google.com",
@@ -372,6 +372,140 @@ def _history_recall_reply(lang):
     return "\n".join(lines)
 
 
+def _parse_stamp(value):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def _elapsed_text(start, lang):
+    """'winadi 12k' since a stamp, or '' if unknown."""
+    begin = _parse_stamp(start)
+    if begin is None:
+        return ""
+    now = clock.now()
+    if begin.tzinfo is None:
+        begin = begin.replace(tzinfo=now.tzinfo)
+    seconds = max(0, int((now - begin).total_seconds()))
+    if seconds < 90:
+        return language.pick(lang, "තත්පර %dක්" % seconds,
+                             "second %dk" % seconds,
+                             "%d seconds" % seconds)
+    minutes = seconds // 60
+    if minutes < 90:
+        return language.pick(lang, "විනාඩි %dක්" % minutes,
+                             "winadi %dk" % minutes,
+                             "%d minutes" % minutes)
+    hours, minutes = divmod(minutes, 60)
+    return language.pick(lang, "පැය %dයි විනාඩි %dක්" % (hours, minutes),
+                         "paya %dai winadi %dk" % (hours, minutes),
+                         "%dh %dm" % (hours, minutes))
+
+
+def _is_proposal_followup(lower):
+    """Follow-ups about the latest proposal/feature work.
+
+    Exact screenshot phrases (2026-12-26): "Eka iwara unama oba
+    mata eya penwanawada?", "Ko thama nadda?", "Ai dan mama allow
+    kare?", "Hari karanna dan kochchara welawada mama oyata eka
+    kiyala?" - Gemini hallucinated a pending card, re-approved an
+    applied proposal, and answered clock time. These are answered
+    locally from real proposal status + history, never the API.
+    """
+    cmd = lower.strip().strip(".!?…").strip()
+    if cmd in {"ko thama nadda", "ko thama nedda", "thama nadda",
+               "eka iwara unama oba mata eya penwanawada",
+               "eka iwara unama mata penwanawada",
+               "ai dan mama allow kare", "ai mama allow kare",
+               "mama allow karane", "dan mama allow karane"}:
+        return True
+    # Elapsed-time question: "kochchara welawada ... kiyala" asks
+    # how long since he said it - NOT the clock time.
+    if "kochchara welawada" in cmd and any(
+            w in cmd for w in ("kiyala", "kare", "karanna", "kiwwe")):
+        return True
+    if ("iwara unama" in cmd and "penwan" in cmd) or \
+            ("allow kare" in cmd and "ai" in cmd):
+        return True
+    return False
+
+
+def _proposal_status_reply(lang):
+    """Real status of the latest proposal; no hallucinated cards."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    items = proposals.all_proposals()
+    if not items:
+        return pick(
+            "තාම proposal එකක් නැහැ. අලුත් feature එකක් ඕනේ නම් "
+            "කියන්න, මම proposal එකක් හදලා approval card එක "
+            "පෙන්නන්නම්.",
+            "Thama proposal ekak na. Aluth feature ekak one nam "
+            "kiyanna, mama proposal ekak hadala approval card eka "
+            "penwannam.",
+            "No proposal yet. Ask for a new feature and I'll "
+            "create one and show the approval card.")
+    item = items[-1]
+    status = item.get("status", "")
+    title = _short(item.get("title", ""), 80)
+    # When did he ask? Proposal created stamp, else matching turn.
+    asked = item.get("created", "")
+    request = str(item.get("request", "")).lower()
+    for turn in reversed(memory.all_history()):
+        user = str(turn.get("user", "")).lower()
+        if request and request[:30] in user:
+            asked = turn.get("at", asked)
+            break
+    elapsed = _elapsed_text(asked, lang)
+    asked_text = ""
+    if elapsed:
+        asked_text = pick(
+            " ඔබ ඒක කියලා දැන් %s ගිහින්." % elapsed,
+            " Oya eka kiyala dan %s gihin." % elapsed,
+            " You asked %s ago." % elapsed)
+    if status == "applied":
+        commit = str(item.get("commit_sha", ""))[:7]
+        return pick(
+            "Proposal #%d (%s) apply වෙලා ඉවරයි ✅ GitHub commit "
+            "%s. දැන් approval card එකක් නැහැ, ආයෙත් approve "
+            "කරන්න ඕනේ නැහැ. Render එක auto deploy වෙනවා; "
+            "deploy ඉවර වුණාම අලුත් feature එක test කරන්න "
+            "පුළුවන්.%s" % (item.get("id"), title, commit, asked_text),
+            "Proposal #%d (%s) apply wela iwarai ✅ GitHub commit "
+            "%s. Dan approval card ekak na, ayeth approve karanna "
+            "one na. Render eka auto deploy wenawa; deploy iwara "
+            "unama aluth feature eka test karanna puluwan.%s"
+            % (item.get("id"), title, commit, asked_text),
+            "Proposal #%d (%s) is already applied ✅ GitHub commit "
+            "%s. There is no approval card now and nothing to "
+            "approve again. Render auto-deploys; test the new "
+            "feature once the deploy finishes.%s"
+            % (item.get("id"), title, commit, asked_text))
+    if status == "pending":
+        return pick(
+            "Proposal #%d (%s) තාම ඔබේ approval එක බලන් ඉන්නවා. "
+            "කොළ පාට card එක type කරන තැනට උඩින් තියෙනවා, "
+            "නැත්නම් 'proposal %d allow karanna' කියන්න.%s"
+            % (item.get("id"), title, item.get("id"), asked_text),
+            "Proposal #%d (%s) thama oyage approval eka balan "
+            "innawa. Kola paata card eka type karana thanata udin "
+            "thiyenawa, nathnam 'proposal %d allow karanna' "
+            "kiyanna.%s"
+            % (item.get("id"), title, item.get("id"), asked_text),
+            "Proposal #%d (%s) is still waiting for your approval. "
+            "The green card is above the message box, or say "
+            "'proposal %d allow karanna'.%s"
+            % (item.get("id"), title, item.get("id"), asked_text))
+    return pick(
+        "Proposal #%d (%s) status එක: %s. දැන් approval card "
+        "එකක් නැහැ.%s" % (item.get("id"), title, status, asked_text),
+        "Proposal #%d (%s) status eka: %s. Dan approval card "
+        "ekak na.%s" % (item.get("id"), title, status, asked_text),
+        "Proposal #%d (%s) status: %s. No approval card now.%s"
+        % (item.get("id"), title, status, asked_text))
+
+
 def _history_view_reply(lang):
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
     turns = memory.all_history(limit=10)
@@ -644,6 +778,16 @@ def handle(command):
     if lower in {"date", "dinaya", "දිනය", "ada dinaya", "අද දිනය",
                  "ada kawadda"}:
         return _date_reply(lang)
+    if lower.strip(".!?…") in {"wifi", "wifi status", "wi-fi",
+                                "wi-fi status"}:
+        result = wifi.status()
+        return pick(
+            "WiFi තත්ත්වය:\n%s\n(මේක server එකේ WiFi එක; ඔබේ "
+            "phone එකේ WiFi එක මට බලන්න බැහැ.)" % result,
+            "WiFi thathwaya:\n%s\n(Meka server eke WiFi eka; "
+            "oyage phone eke WiFi eka mata balanna ba.)" % result,
+            "WiFi status:\n%s\n(This is the server's WiFi; I "
+            "can't see your phone's WiFi.)" % result)
 
     # --- learning: Dulanjan teaches JARVIS ---
     match = re.match(
@@ -762,6 +906,8 @@ def handle(command):
             % count,
             "Done, conversation history erased (%d turns). What "
             "you taught me and asked me to remember stays." % count)
+    if _is_proposal_followup(lower):
+        return _proposal_status_reply(lang)
     # Resume beats recall/API: "kalin karapu eka nawatha
     # patanganna" continues the last topic from permanent history.
     if _is_resume_request(lower):
