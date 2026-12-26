@@ -198,6 +198,40 @@ samahara welawata oyawama aduraganna bari wenna puluwan.
 **Main security eka token eka thama** — eka kawadawath kawuruth
 ekka share karanna epa.
 
+## 5c. Permanent memory (cloud restart unath mathaka thiyenawa)
+
+Cloud free plan eke filesystem eka restart unama makila yanawa, e
+nisa `DATABASE_URL` ekak dammoth JARVIS ge memory eka (facts, igena
+gath dewal, notes, reminders) free Postgres database ekaka save
+wenawa. Brain/model eka passe maru kalath memory eka ehemama
+thiyenawa. Database eka wada natnam JARVIS local file eken wada
+karala ilaga save ekedi ayeth try karanawa, crash wenne na.
+
+Free Neon database ekak hadana widiya (Dulanjan ma karanna one):
+
+1. Phone/computer browser eken **neon.tech** gihin **Sign up**
+   obala Google ho GitHub account eken sign in wenna (free plan).
+2. **Create project** obanna. Nama: `jarvis-memory`. Region:
+   **Singapore** (Dubai walata langama) thiyenawanam eka thoranna.
+3. Project eka haduwama dashboard eke **Connection string** ekak
+   pennanawa (`postgresql://...sslmode=require` wage). Eka
+   **Copy** karanna.
+4. **Render** dashboard eke JARVIS service eka open karala
+   **Environment** page ekata yanna.
+5. **Add Environment Variable**: Key = `DATABASE_URL`,
+   Value = copy karapu connection string eka paste karanna.
+   **Save** obanna.
+6. **Manual Deploy > Deploy latest commit** obala redeploy karanna.
+7. Test karanna: JARVIS ta `igena ganna: mage kamathima paata =
+   nil paata` kiyala ugannala, ayeth redeploy/restart karala
+   `mage kamathima paata mokakda?` ahanna. Uththare awoth
+   permanent memory wada. `diagnose` ahuwaama "Memory: OK (...,
+   database (permanent))" kiyala pennanna one.
+
+Wadagath: connection string eke password ekak thiyenawa. Eka
+**kawadawath chat ekaka ho GitHub eke danna epa** — Render
+Environment ekata witharak danna.
+
 ## 6. Self-healing (bug awoth)
 
 - Bug ekak awoth JARVIS crash wenne na; error eka

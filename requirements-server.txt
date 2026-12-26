@@ -7,3 +7,6 @@ faster-whisper>=1.1,<2
 # av.open(), which breaks decoding every uploaded command (verified
 # 2026-12-26: av 19.1.0 fails, av 18.0.0 works).
 av>=14,<19
+# Permanent memory: Postgres driver, used only when DATABASE_URL is
+# set (free Neon/Supabase). Without it JARVIS uses the local JSON file.
+psycopg[binary]>=3.2,<4

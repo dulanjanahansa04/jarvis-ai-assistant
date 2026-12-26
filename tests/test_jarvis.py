@@ -571,5 +571,98 @@ class TestServer(unittest.TestCase):
             stt.transcribe_bytes(b"")
 
 
+class _FakeCursor:
+    def __init__(self, row):
+        self._row = row
+
+    def fetchone(self):
+        return self._row
+
+
+class _FakeConn:
+    """In-memory stand-in for a psycopg connection (one-row table)."""
+
+    def __init__(self, store):
+        self.store = store
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        if sql.startswith("CREATE"):
+            return _FakeCursor(None)
+        if sql.startswith("SELECT"):
+            data = self.store.get("data")
+            return _FakeCursor((data,) if data is not None else None)
+        if sql.startswith("INSERT"):
+            self.store["data"] = params[0]
+            return _FakeCursor(None)
+        raise AssertionError("unexpected SQL: " + sql)
+
+
+class TestPermanentMemory(unittest.TestCase):
+    """DATABASE_URL backend: survives restarts, falls back safely."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="jarvis-db-test-")
+        self.store = {}
+        env = mock.patch.dict(os.environ, {
+            "JARVIS_DATA_DIR": self.tmp,
+            "DATABASE_URL": "postgresql://user:pass@host/db",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        connect = mock.patch.object(
+            memory, "_connect", lambda: _FakeConn(self.store))
+        connect.start()
+        self.addCleanup(connect.stop)
+
+    def test_save_load_survives_file_loss(self):
+        memory.remember("name", "Dulanjan")
+        memory.learn("mage kamathima paata mokakda", "nil paata")
+        self.assertIn("Dulanjan", self.store["data"])
+        # Simulate a cloud restart wiping the filesystem.
+        memory.memory_file().unlink()
+        self.assertEqual(memory.recall("name"), "Dulanjan")
+        found = memory.find_learned("mage kamathima paata mokakda")
+        self.assertEqual(found["a"], "nil paata")
+        self.assertEqual(memory.backend_name(), "database (permanent)")
+
+    def test_seeds_database_from_local_file(self):
+        local = memory._empty()
+        local["facts"]["city"] = "Dubai"
+        memory._save_file(local)
+        self.assertEqual(memory.recall("city"), "Dubai")
+        self.assertIn("Dubai", self.store["data"])  # seeded into DB
+
+    def test_unreachable_database_falls_back_and_retries(self):
+        def boom():
+            raise ConnectionError("db down")
+
+        with mock.patch.object(memory, "_connect", boom):
+            memory.remember("name", "Dulanjan")  # file fallback, no crash
+            self.assertEqual(memory.recall("name"), "Dulanjan")
+        self.assertNotIn("data", self.store)
+        memory.remember("city", "Dubai")  # next save retries the DB
+        self.assertIn("Dubai", self.store["data"])
+        self.assertIn("Dulanjan", self.store["data"])
+
+    def test_no_database_url_uses_local_file(self):
+        with mock.patch.dict(os.environ, {"DATABASE_URL": ""}):
+            self.assertEqual(memory.backend_name(), "local file")
+            memory.remember("name", "Dulanjan")
+            self.assertEqual(memory.recall("name"), "Dulanjan")
+        self.assertNotIn("data", self.store)
+
+    def test_postgres_scheme_normalized(self):
+        with mock.patch.dict(
+                os.environ, {"DATABASE_URL": "postgres://u:p@h/db"}):
+            self.assertTrue(
+                memory.database_url().startswith("postgresql://"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,14 @@
-"""Local memory for JARVIS. No database is required, ever.
+"""Memory for JARVIS. No database is required, ever.
 
 Lesson from the Emergent build: MongoDB was a mandatory dependency, so
 the whole assistant died when the database was missing. Here memory is
-one small JSON file on this computer only:
+one small JSON document. By default it lives in a local file only.
+If DATABASE_URL is set (e.g. a free Neon/Supabase Postgres), the same
+JSON document is stored in a one-row table instead, so memory survives
+cloud restarts (Render free tier wipes the filesystem) and brain/model
+swaps. The local file stays as a mirror/fallback: if the database is
+unreachable JARVIS keeps working from the file and retries the
+database on the next save. It never crashes because of the database.
 
 - facts     ("remember my name is ...")
 - notes
@@ -20,6 +26,7 @@ cloud disk).
 import json
 import os
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -49,7 +56,23 @@ def _empty():
             "learned": [], "last_unknown": "", "last_learned": ""}
 
 
-def _load():
+def _normalize(data):
+    if not isinstance(data, dict):
+        return _empty()
+    empty = _empty()
+    for key in empty:
+        if not isinstance(data.get(key), type(empty[key])):
+            data[key] = empty[key]
+    return data
+
+
+def _is_empty(data):
+    return not (data.get("facts") or data.get("notes")
+                or data.get("reminders") or data.get("learned")
+                or data.get("history"))
+
+
+def _load_file():
     path = memory_file()
     if not path.exists():
         return _empty()
@@ -68,14 +91,10 @@ def _load():
         return _empty()
     except OSError:
         return _empty()
-    empty = _empty()
-    for key in empty:
-        if not isinstance(data.get(key), type(empty[key])):
-            data[key] = empty[key]
-    return data
+    return _normalize(data)
 
 
-def _save(data):
+def _save_file(data):
     folder = data_dir()
     folder.mkdir(parents=True, exist_ok=True)
     path = memory_file()
@@ -84,6 +103,111 @@ def _save(data):
         json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     tmp.replace(path)  # atomic: a crash mid-write cannot corrupt memory
+
+
+# --- permanent backend: Postgres when DATABASE_URL is set ---------------
+# One row holds the whole memory JSON. Brain swaps never touch this,
+# so facts/learned/notes/reminders survive model changes and restarts.
+
+_CREATE_SQL = (
+    "CREATE TABLE IF NOT EXISTS jarvis_memory ("
+    "id INTEGER PRIMARY KEY, data TEXT NOT NULL, "
+    "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())"
+)
+_SELECT_SQL = "SELECT data FROM jarvis_memory WHERE id = 1"
+_UPSERT_SQL = (
+    "INSERT INTO jarvis_memory (id, data, updated_at) "
+    "VALUES (1, %s, now()) "
+    "ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, "
+    "updated_at = now()"
+)
+
+_db_warned = False
+
+
+def database_url():
+    url = os.environ.get("DATABASE_URL", "").strip()
+    if url.startswith("postgres://"):  # Heroku-style alias
+        url = "postgresql://" + url[len("postgres://"):]
+    return url
+
+
+def _connect():
+    """Open a Postgres connection. Imported lazily so the offline core
+    never needs the driver; only the cloud server installs it."""
+    import psycopg  # noqa: F401  (in requirements-server.txt)
+
+    return psycopg.connect(database_url(), connect_timeout=5)
+
+
+def _warn_db(exc):
+    global _db_warned
+    if not _db_warned:
+        print("JARVIS memory: database unreachable (%s); "
+              "using local file, will retry on next save."
+              % type(exc).__name__, file=sys.stderr)
+        _db_warned = True
+
+
+def _db_load():
+    """Memory dict from the database, or None if the table is empty."""
+    global _db_warned
+    with _connect() as conn:
+        conn.execute(_CREATE_SQL)
+        row = conn.execute(_SELECT_SQL).fetchone()
+    _db_warned = False
+    if not row:
+        return None
+    raw = row[0]
+    return _normalize(raw if isinstance(raw, dict) else json.loads(raw))
+
+
+def _db_save(data):
+    global _db_warned
+    payload = json.dumps(data, ensure_ascii=False)
+    with _connect() as conn:
+        conn.execute(_CREATE_SQL)
+        conn.execute(_UPSERT_SQL, (payload,))
+    _db_warned = False
+
+
+def backend_name():
+    """'database (permanent)' or 'local file', for diagnose/status."""
+    return "database (permanent)" if database_url() else "local file"
+
+
+def _load():
+    if database_url():
+        try:
+            data = _db_load()
+        except Exception as exc:  # DB down/missing driver: never crash
+            _warn_db(exc)
+            return _load_file()
+        if data is not None:
+            return data
+        # First run with a database: seed it from the local file so
+        # nothing Dulanjan already taught JARVIS is lost.
+        local = _load_file()
+        if not _is_empty(local):
+            try:
+                _db_save(local)
+            except Exception as exc:
+                _warn_db(exc)
+        return local
+    return _load_file()
+
+
+def _save(data):
+    if database_url():
+        try:
+            _db_save(data)
+        except Exception as exc:  # retry happens on the next save
+            _warn_db(exc)
+    try:
+        _save_file(data)  # mirror/fallback; also the offline default
+    except OSError:
+        if not database_url():
+            raise
 
 
 # --- facts ---------------------------------------------------------------

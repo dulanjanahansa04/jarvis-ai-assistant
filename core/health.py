@@ -66,8 +66,9 @@ def diagnose():
         notes = memory.all_notes()
         reminders = memory.all_reminders()
         report.append(
-            "Memory: OK (%d facts, %d notes, %d reminders, local only)"
-            % (len(facts), len(notes), len(reminders)))
+            "Memory: OK (%d facts, %d notes, %d reminders, %s)"
+            % (len(facts), len(notes), len(reminders),
+               memory.backend_name()))
     except Exception as exc:  # noqa: BLE001 - diagnose must not crash
         log_error("diagnose/memory", exc)
         report.append("Memory: PROBLEM (%s)" % exc)
