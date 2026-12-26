@@ -8,7 +8,7 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
          background:#0a0a0c; color:#f5f5f7; display:flex; flex-direction:column; height:100dvh; }
-  header { padding:10px 14px; display:flex; align-items:center; gap:10px;
+  header { flex:0 0 auto; padding:10px 14px; display:flex; align-items:center; gap:10px;
            background:rgba(10,10,12,.92); backdrop-filter:blur(14px);
            border-bottom:1px solid #232329; z-index:5; }
   .avatar { width:44px; height:44px; border-radius:50%; flex:0 0 44px;
@@ -28,7 +28,8 @@
   label.voiceToggle { font-size:12px; color:#9a9aa3; display:flex; gap:5px;
                       align-items:center; background:#1c1c21; border:1px solid #2c2c33;
                       padding:9px 11px; border-radius:999px; white-space:nowrap; }
-  #chat { flex:1; overflow-y:auto; padding:16px 14px 8px; display:flex;
+  #chat { flex:1 1 auto; min-height:0; overflow-y:auto;
+          padding:16px 14px 8px; display:flex;
           flex-direction:column; gap:12px; scroll-behavior:smooth; }
   .rowWrap { display:flex; gap:8px; align-items:flex-end; max-width:100%; }
   .rowWrap.meWrap { justify-content:flex-end; }
@@ -41,7 +42,7 @@
   .me { background:#2c2c31; color:#fff; border-bottom-right-radius:7px; }
   .jarvis { background:#1c1c21; color:#f5f5f7; border:1px solid #26262d;
             border-bottom-left-radius:7px; }
-  form { display:flex; align-items:center; gap:6px; margin:8px 12px
+  form { flex:0 0 auto; display:flex; align-items:center; gap:6px; margin:8px 12px
          calc(10px + env(safe-area-inset-bottom)); padding:6px;
          background:#1c1c21; border:1px solid #2c2c33; border-radius:999px;
          box-shadow:0 8px 28px rgba(0,0,0,.5); }
@@ -59,7 +60,7 @@
   #sendBtn { width:40px; height:40px; flex:0 0 40px; padding:0; border-radius:50%;
              background:#f5f5f7; color:#0a0a0c; font-size:19px; font-weight:800;
              display:flex; align-items:center; justify-content:center; }
-  #quickBar { display:none; gap:8px; padding:0 14px 4px; flex-wrap:wrap; }
+  #quickBar { flex:0 0 auto; display:none; gap:8px; padding:0 14px 4px; flex-wrap:wrap; }
   #quickBar.open { display:flex; }
   .chip { background:#1c1c21; border:1px solid #2c2c33; color:#e8e8ed;
           padding:8px 13px; font-size:13.5px; }
@@ -80,11 +81,29 @@
   #lockVideo { width:240px; max-width:75vw; border-radius:22px; border:1px solid #2c2c33;
                display:none; background:#000; }
   .commandBtn { width:100%; padding:15px; font-size:16px; font-weight:600; }
-  #proposals { display:flex; flex-direction:column; gap:10px; padding:0 12px;
-               max-height:52dvh; overflow-y:auto; }
-  #proposals:not(:empty) { padding:10px 12px 2px; }
-  .proposal { align-self:stretch; max-width:100%; background:#14231a;
-              border:1px solid #2e7d4f; border-radius:22px; }
+  /* Cards sit in their own capped, scrollable strip above the
+     input: they must never cover or push away the message box,
+     however many proposal/document/action/Kali cards pile up. */
+  #proposals { flex:0 1 auto; min-height:0; display:flex;
+               flex-direction:column; gap:8px; padding:0 12px;
+               max-height:min(38dvh,340px); overflow-y:auto;
+               overscroll-behavior:contain;
+               -webkit-overflow-scrolling:touch; }
+  #proposals:not(:empty) { padding:10px 12px 10px; }
+  .proposal { flex:0 0 auto; align-self:stretch; max-width:100%;
+              padding:12px 14px; font-size:14.5px; background:#14231a;
+              border:1px solid #2e7d4f; border-radius:20px; }
+  .proposal h3 { overflow-wrap:anywhere; }
+  .proposal summary { cursor:pointer; padding:4px 0; }
+  /* Document/action cards are the everyday pile-up: keep them
+     compact so the chat and input stay usable. */
+  .documentCard,.actionCard { padding:10px 12px; }
+  .documentCard h3,.actionCard h3 { font-size:14px; margin-bottom:2px; }
+  .documentCard p,.actionCard p { margin:3px 0; }
+  .documentCard .row,.actionCard .row { margin-top:7px; }
+  .documentCard button,.actionCard button { padding:8px 11px; font-size:13.5px; }
+  .actionCard details { margin:4px 0; }
+  .actionCard pre { max-height:180px; }
   .proposal h3 { margin:0 0 6px; font-size:15.5px; color:#8ff0b3; }
   .proposal p { margin:6px 0; }
   .proposal .files { font-size:13px; color:#b9d9c4; }
@@ -343,7 +362,7 @@ async function loadProposals() {
     .filter(p => p.status === 'pending')
     .forEach(showProposalCard);
   if (proposalsBox.firstChild)
-    proposalsBox.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    proposalsBox.scrollTop = proposalsBox.scrollHeight;
 }
 
 function showProposalCard(p) {
@@ -429,7 +448,7 @@ async function loadKaliJobs() {
     .filter(j => j.status === 'pending_approval')
     .forEach(showKaliCard);
   if (proposalsBox.firstChild)
-    proposalsBox.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    proposalsBox.scrollTop = proposalsBox.scrollHeight;
 }
 
 function showKaliCard(j) {
@@ -490,7 +509,7 @@ async function loadDocuments() {
     data = await res.json();
   } catch (e) { return; }
   document.querySelectorAll('.documentCard').forEach(el => el.remove());
-  (data.documents || []).slice(0, 5).forEach(showDocumentCard);
+  (data.documents || []).slice(0, 3).forEach(showDocumentCard);
 }
 
 function showDocumentCard(d) {
@@ -556,9 +575,9 @@ async function loadActions() {
   (data.actions || [])
     .filter(a => a.status === 'pending_approval' ||
                  a.status === 'approved_ready')
-    .slice(0, 5).forEach(showActionCard);
+    .slice(0, 3).forEach(showActionCard);
   if (proposalsBox.firstChild)
-    proposalsBox.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    proposalsBox.scrollTop = proposalsBox.scrollHeight;
 }
 
 function showActionCard(a) {
@@ -575,9 +594,14 @@ function showActionCard(a) {
     meta.textContent = 'Target: ' + a.target;
     div.appendChild(meta);
   }
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'Draft eka balanna';
   const pre = document.createElement('pre');
   pre.textContent = a.content || '';
-  div.appendChild(pre);
+  details.appendChild(summary);
+  details.appendChild(pre);
+  div.appendChild(details);
   const note = document.createElement('p');
   const row = document.createElement('div');
   row.className = 'row';

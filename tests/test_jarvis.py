@@ -976,6 +976,33 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertLess(html.index('id="proposals"'),
                         html.index('id="form"'))
 
+    def test_cards_never_cover_message_input(self):
+        # Card pile-up (document + action + proposal + Kali) must
+        # stay in a capped scrollable strip: chat shrinks, the
+        # pill input is never pushed off or covered.
+        html = pathlib.Path("web/index.html").read_text(
+            encoding="utf-8")
+        self.assertIn("max-height:min(38dvh,340px)", html)
+        self.assertIn("overscroll-behavior:contain", html)
+        self.assertIn("#proposals:not(:empty) "
+                      "{ padding:10px 12px 10px; }", html)
+        self.assertIn("flex:1 1 auto; min-height:0", html)  # #chat
+        self.assertIn("form { flex:0 0 auto;", html)
+        # Scroll inside the strip, never the whole page.
+        self.assertNotIn("proposalsBox.scrollIntoView", html)
+        self.assertIn("proposalsBox.scrollTop = "
+                      "proposalsBox.scrollHeight", html)
+        # Compact document/action cards, draft text collapsed,
+        # at most 3 of each shown at once.
+        self.assertIn(".documentCard,.actionCard "
+                      "{ padding:10px 12px; }", html)
+        self.assertIn("summary.textContent = 'Draft eka balanna'",
+                      html)
+        self.assertIn("(data.documents || []).slice(0, 3)", html)
+        self.assertIn(".slice(0, 3).forEach(showActionCard)", html)
+        self.assertLess(html.index('id="proposals"'),
+                        html.index('id="form"'))
+
     def test_token_entry_is_in_page_modal_not_js_dialog(self):
         # Browsers auto-cancel the JS dialog and phone takeover
         # was hard for Dulanjan; token entry is a paste-friendly
