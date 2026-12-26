@@ -957,6 +957,25 @@ class TestSelfUpdateProposals(unittest.TestCase):
                       html)
         self.assertNotIn("shownProposals", html)
 
+    def test_muse_style_chat_interface(self):
+        # Dulanjan asked for a Muse-like interface (IMG_2279):
+        # dark theme, avatar + status header, chat bubbles,
+        # pill input with + / mic / send, cards kept.
+        html = pathlib.Path("web/index.html").read_text(
+            encoding="utf-8")
+        for marker in ('class="avatar"', 'id="statusText"',
+                       'id="plusBtn"', 'id="quickBar"',
+                       'id="sendBtn"', 'placeholder="Message"',
+                       "miniAvatar", "setStatus('Hithanawa...')"):
+            self.assertIn(marker, html)
+        # All existing functions remain wired.
+        for marker in ('id="lockToggle"', 'id="speak"',
+                       'id="mic"', 'id="tokenModal"',
+                       '<div id="proposals"></div>'):
+            self.assertIn(marker, html)
+        self.assertLess(html.index('id="proposals"'),
+                        html.index('id="form"'))
+
     def test_token_entry_is_in_page_modal_not_js_dialog(self):
         # Browsers auto-cancel the JS dialog and phone takeover
         # was hard for Dulanjan; token entry is a paste-friendly

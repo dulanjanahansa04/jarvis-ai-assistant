@@ -5,90 +5,133 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JARVIS</title>
 <style>
-  body { margin:0; font-family: system-ui, sans-serif; background:#0b1220; color:#e6f1ff;
-         display:flex; flex-direction:column; height:100dvh; }
-  header { padding:14px 16px; border-bottom:1px solid #1e3a5f; display:flex;
-           justify-content:space-between; align-items:center; gap:10px; }
-  header h1 { font-size:18px; margin:0; letter-spacing:2px; color:#7fd4ff; }
-  #chat { flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:10px; }
-  .msg { max-width:85%; padding:10px 14px; border-radius:16px; white-space:pre-wrap; line-height:1.45; }
-  .me { align-self:flex-end; background:#1450a0; }
-  .jarvis { align-self:flex-start; background:#16283f; border:1px solid #1e3a5f; }
-  form { display:flex; gap:8px; padding:12px; border-top:1px solid #1e3a5f; }
-  input[type=text] { flex:1; padding:12px; border-radius:12px; border:1px solid #1e3a5f;
-                     background:#101c30; color:#e6f1ff; font-size:16px; }
-  button { padding:12px 16px; border-radius:12px; border:0; background:#1b7fd4; color:white;
-           font-size:16px; cursor:pointer; }
-  button.secondary { background:#16283f; border:1px solid #1e3a5f; }
-  button:disabled { opacity:.55; }
-  label { font-size:13px; color:#9fc6e8; display:flex; gap:6px; align-items:center; }
-  #lockPanel { display:none; padding:14px 16px; border-bottom:1px solid #1e3a5f;
-               background:#0e1a2e; flex-direction:column; gap:10px; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+         background:#0a0a0c; color:#f5f5f7; display:flex; flex-direction:column; height:100dvh; }
+  header { padding:10px 14px; display:flex; align-items:center; gap:10px;
+           background:rgba(10,10,12,.92); backdrop-filter:blur(14px);
+           border-bottom:1px solid #232329; z-index:5; }
+  .avatar { width:44px; height:44px; border-radius:50%; flex:0 0 44px;
+            display:flex; align-items:center; justify-content:center;
+            background:radial-gradient(circle at 35% 30%,#bfe9ff,#1b7fd4 55%,#0b3a66);
+            color:#fff; font-weight:800; font-size:19px;
+            box-shadow:0 0 0 2px #232329,0 4px 14px rgba(27,127,212,.45); }
+  .headText { flex:1; min-width:0; }
+  header h1 { font-size:17px; margin:0; letter-spacing:.4px; color:#fff; }
+  #statusLine { font-size:12.5px; color:#9a9aa3; margin-top:1px;
+                display:flex; align-items:center; gap:6px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#30d158;
+         box-shadow:0 0 6px #30d158; flex:0 0 8px; }
+  .iconBtn { width:40px; height:40px; border-radius:50%; padding:0;
+             display:flex; align-items:center; justify-content:center;
+             background:#1c1c21; border:1px solid #2c2c33; font-size:17px; }
+  label.voiceToggle { font-size:12px; color:#9a9aa3; display:flex; gap:5px;
+                      align-items:center; background:#1c1c21; border:1px solid #2c2c33;
+                      padding:9px 11px; border-radius:999px; white-space:nowrap; }
+  #chat { flex:1; overflow-y:auto; padding:16px 14px 8px; display:flex;
+          flex-direction:column; gap:12px; scroll-behavior:smooth; }
+  .rowWrap { display:flex; gap:8px; align-items:flex-end; max-width:100%; }
+  .rowWrap.meWrap { justify-content:flex-end; }
+  .miniAvatar { width:28px; height:28px; border-radius:50%; flex:0 0 28px;
+                display:flex; align-items:center; justify-content:center;
+                background:radial-gradient(circle at 35% 30%,#bfe9ff,#1b7fd4 55%,#0b3a66);
+                color:#fff; font-weight:800; font-size:13px; }
+  .msg { max-width:82%; padding:11px 15px; border-radius:22px; white-space:pre-wrap;
+         line-height:1.5; font-size:15.5px; overflow-wrap:anywhere; }
+  .me { background:#2c2c31; color:#fff; border-bottom-right-radius:7px; }
+  .jarvis { background:#1c1c21; color:#f5f5f7; border:1px solid #26262d;
+            border-bottom-left-radius:7px; }
+  form { display:flex; align-items:center; gap:6px; margin:8px 12px
+         calc(10px + env(safe-area-inset-bottom)); padding:6px;
+         background:#1c1c21; border:1px solid #2c2c33; border-radius:999px;
+         box-shadow:0 8px 28px rgba(0,0,0,.5); }
+  input[type=text] { flex:1; min-width:0; padding:11px 6px; border:0; outline:0;
+                     background:transparent; color:#f5f5f7; font-size:16px; }
+  input[type=text]::placeholder { color:#8e8e96; }
+  button { padding:11px 15px; border-radius:999px; border:0; background:#1b7fd4;
+           color:#fff; font-size:15px; cursor:pointer; }
+  button.secondary { background:#26262d; border:1px solid #33333b; color:#f5f5f7; }
+  button:disabled { opacity:.5; }
+  #plusBtn,#mic { width:40px; height:40px; flex:0 0 40px; padding:0; border-radius:50%;
+                  background:transparent; color:#d8d8de; font-size:21px;
+                  display:flex; align-items:center; justify-content:center; }
+  #mic { font-size:18px; }
+  #sendBtn { width:40px; height:40px; flex:0 0 40px; padding:0; border-radius:50%;
+             background:#f5f5f7; color:#0a0a0c; font-size:19px; font-weight:800;
+             display:flex; align-items:center; justify-content:center; }
+  #quickBar { display:none; gap:8px; padding:0 14px 4px; flex-wrap:wrap; }
+  #quickBar.open { display:flex; }
+  .chip { background:#1c1c21; border:1px solid #2c2c33; color:#e8e8ed;
+          padding:8px 13px; font-size:13.5px; }
+  #lockPanel { display:none; margin:10px 12px 0; padding:16px; border:1px solid #2c2c33;
+               border-radius:22px; background:#15151a; flex-direction:column; gap:10px; }
   #lockPanel.open { display:flex; }
   #lockPanel .row { display:flex; gap:8px; flex-wrap:wrap; }
-  #lockPanel p { margin:0; font-size:14px; line-height:1.5; color:#c9e2f7; }
-  #lockPanel .note { font-size:12.5px; color:#8fb3d4; }
-  #camPreview { width:180px; max-width:60vw; border-radius:12px; display:none;
-                border:1px solid #1e3a5f; }
-  #lockOverlay { display:none; position:fixed; inset:0; z-index:50; background:#0b1220;
+  #lockPanel p { margin:0; font-size:14px; line-height:1.5; color:#d8d8de; }
+  #lockPanel .note { font-size:12.5px; color:#9a9aa3; }
+  #camPreview { width:180px; max-width:60vw; border-radius:16px; display:none;
+                border:1px solid #2c2c33; }
+  #lockOverlay { display:none; position:fixed; inset:0; z-index:50; background:#0a0a0c;
                  flex-direction:column; align-items:center; justify-content:center;
                  gap:14px; padding:24px; text-align:center; }
   #lockOverlay.open { display:flex; }
-  #lockOverlay h2 { margin:0; letter-spacing:2px; color:#7fd4ff; }
-  #lockOverlay p { margin:0; max-width:340px; line-height:1.5; color:#c9e2f7; }
-  #lockVideo { width:240px; max-width:75vw; border-radius:16px; border:1px solid #1e3a5f;
+  #lockOverlay h2 { margin:0; letter-spacing:2px; color:#fff; }
+  #lockOverlay p { margin:0; max-width:340px; line-height:1.5; color:#c9c9d1; }
+  #lockVideo { width:240px; max-width:75vw; border-radius:22px; border:1px solid #2c2c33;
                display:none; background:#000; }
-  .commandBtn { width:100%; padding:16px; font-size:17px; font-weight:600; }
-  #proposals { display:flex; flex-direction:column; gap:10px;
-               padding:0 12px; max-height:55dvh; overflow-y:auto; }
-  #proposals:not(:empty) { padding:12px; border-top:2px solid #2e7d4f;
-               background:#0e1f16; }
-  .proposal { align-self:stretch; max-width:100%; background:#132a1e;
-              border:2px solid #2e7d4f; }
-  .proposal h3 { margin:0 0 6px; font-size:16px; color:#8ff0b3; }
+  .commandBtn { width:100%; padding:15px; font-size:16px; font-weight:600; }
+  #proposals { display:flex; flex-direction:column; gap:10px; padding:0 12px;
+               max-height:52dvh; overflow-y:auto; }
+  #proposals:not(:empty) { padding:10px 12px 2px; }
+  .proposal { align-self:stretch; max-width:100%; background:#14231a;
+              border:1px solid #2e7d4f; border-radius:22px; }
+  .proposal h3 { margin:0 0 6px; font-size:15.5px; color:#8ff0b3; }
   .proposal p { margin:6px 0; }
   .proposal .files { font-size:13px; color:#b9d9c4; }
   .proposal details { margin:8px 0; }
-  .proposal pre { overflow-x:auto; font-size:12px; background:#0b1220;
-                  padding:10px; border-radius:10px; max-height:260px;
-                  overflow-y:auto; }
-  .proposal .row { display:flex; gap:8px; margin-top:10px; }
+  .proposal pre { overflow-x:auto; font-size:12px; background:#0a0a0c;
+                  padding:10px; border-radius:14px; max-height:260px; overflow-y:auto; }
+  .proposal .row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
   .proposal .approve { flex:1; background:#1e9e57; font-weight:600; }
-  .kaliCard { background:#2a2113; border:2px solid #d49a1b; }
-  .kaliCard h3 { color:#ffd479; }
-  .kaliCard .files { color:#e8d9b0; }
-  .documentCard { background:#10233a; border:2px solid #1b7fd4; }
-  .documentCard h3 { color:#7fd4ff; }
-  .documentCard .files { color:#b9d9f2; }
+  .kaliCard { background:#241c10; border-color:#d49a1b; }
+  .kaliCard h3 { color:#ffd479; } .kaliCard .files { color:#e8d9b0; }
+  .documentCard { background:#101d2e; border-color:#1b7fd4; }
+  .documentCard h3 { color:#7fd4ff; } .documentCard .files { color:#b9d9f2; }
   .documentCard .download { flex:1; background:#1b7fd4; font-weight:600; }
-  .actionCard { background:#241a33; border:2px solid #8b5cf6; }
-  .actionCard h3 { color:#c4b5fd; }
-  .actionCard .files { color:#ddd6fe; }
+  .actionCard { background:#1e1630; border-color:#8b5cf6; }
+  .actionCard h3 { color:#c4b5fd; } .actionCard .files { color:#ddd6fe; }
   .actionCard .copyBtn { flex:1; background:#7c3aed; font-weight:600; }
   .actionCard pre { white-space:pre-wrap; }
   .proposal .reject { flex:1; background:#8c2f39; font-weight:600; }
   #tokenModal { display:none; position:fixed; inset:0; z-index:100;
-                background:rgba(4,10,20,.82); align-items:center;
+                background:rgba(0,0,0,.78); align-items:center;
                 justify-content:center; padding:18px; }
   #tokenModal.open { display:flex; }
-  #tokenCard { width:min(92vw,420px); background:#101c30;
-               border:2px solid #1b7fd4; border-radius:18px;
-               padding:22px; box-sizing:border-box; }
-  #tokenCard h2 { margin:0 0 10px; font-size:20px; color:#7fd4ff; }
-  #tokenCard p { margin:0 0 14px; line-height:1.5; color:#c9e2f7; }
-  #tokenInput { width:100%; box-sizing:border-box; padding:16px;
-                border-radius:12px; border:1px solid #1e3a5f;
-                background:#0b1220; color:#e6f1ff; font-size:17px; }
+  #tokenCard { width:min(92vw,420px); background:#1c1c21; border:1px solid #33333b;
+               border-radius:26px; padding:24px; box-sizing:border-box; }
+  #tokenCard h2 { margin:0 0 10px; font-size:19px; color:#fff; }
+  #tokenCard p { margin:0 0 14px; line-height:1.5; color:#c9c9d1; }
+  #tokenInput { width:100%; padding:16px; border-radius:16px; border:1px solid #33333b;
+                background:#0a0a0c; color:#f5f5f7; font-size:17px; }
   #tokenCard .row { display:flex; gap:10px; margin-top:16px; }
-  #tokenOk { flex:1; padding:16px; font-weight:700; }
-  #tokenCancel { flex:1; padding:16px; }
+  #tokenOk { flex:1; padding:15px; font-weight:700; }
+  #tokenCancel { flex:1; padding:15px; }
+  @media (min-width:760px) {
+    header,#chat,#proposals,#quickBar { width:min(760px,100%); margin-inline:auto; }
+    form { width:min(736px,calc(100% - 24px)); margin-inline:auto; }
+    #lockPanel { width:min(736px,calc(100% - 24px)); margin-inline:auto; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>JARVIS</h1>
-  <button type="button" class="secondary" id="lockToggle" title="Voice + face lock">🔒 Lock</button>
-  <label><input type="checkbox" id="speak"> Voice reply</label>
+  <div class="avatar" aria-hidden="true">J</div>
+  <div class="headText">
+    <h1>JARVIS</h1>
+    <div id="statusLine"><span class="dot"></span><span id="statusText">Online · oyage assistant</span></div>
+  </div>
+  <label class="voiceToggle"><input type="checkbox" id="speak"> Voice</label>
+  <button type="button" class="iconBtn" id="lockToggle" title="Voice + face lock" aria-label="Lock">🔒</button>
 </header>
 
 <div id="lockPanel">
@@ -120,10 +163,17 @@
 
 <div id="chat"></div>
 <div id="proposals"></div>
+<div id="quickBar">
+  <button type="button" class="chip" data-q="udaw">udaw</button>
+  <button type="button" class="chip" data-q="Dubai wala ada weather eka kohomada?">weather</button>
+  <button type="button" class="chip" data-q="documents balanna">documents</button>
+  <button type="button" class="chip" data-q="kalin monada kare?">kalin monada kare?</button>
+</div>
 <form id="form">
-  <button type="button" class="secondary" id="mic" title="Speak">🎙️</button>
-  <input type="text" id="text" placeholder="Type karanna ho katha karanna... udaw" autocomplete="off">
-  <button type="submit">Send</button>
+  <button type="button" id="plusBtn" title="Quick actions" aria-label="Quick actions">+</button>
+  <input type="text" id="text" placeholder="Message" autocomplete="off" enterkeyhint="send">
+  <button type="button" id="mic" title="Speak" aria-label="Speak">🎙️</button>
+  <button type="submit" id="sendBtn" title="Send" aria-label="Send">↑</button>
 </form>
 <div id="tokenModal" role="dialog" aria-modal="true" aria-labelledby="tokenTitle">
   <div id="tokenCard">
@@ -180,12 +230,34 @@ document.getElementById('tokenInput').addEventListener('keydown', e => {
 });
 
 function add(cls, msg) {
+  const wrap = document.createElement('div');
+  wrap.className = 'rowWrap' + (cls === 'me' ? ' meWrap' : '');
+  if (cls !== 'me') {
+    const av = document.createElement('div');
+    av.className = 'miniAvatar'; av.textContent = 'J';
+    wrap.appendChild(av);
+  }
   const div = document.createElement('div');
   div.className = 'msg ' + cls;
   div.textContent = msg;
-  chat.appendChild(div);
+  wrap.appendChild(div);
+  chat.appendChild(wrap);
   chat.scrollTop = chat.scrollHeight;
+  return div;
 }
+function setStatus(t) {
+  const el = document.getElementById('statusText');
+  if (el) el.textContent = t;
+}
+document.getElementById('plusBtn').addEventListener('click', () => {
+  document.getElementById('quickBar').classList.toggle('open');
+  text.focus();
+});
+document.querySelectorAll('.chip').forEach(chip =>
+  chip.addEventListener('click', () => {
+    document.getElementById('quickBar').classList.remove('open');
+    send(chip.dataset.q);
+  }));
 
 function speakOut(msg) {
   if (!document.getElementById('speak').checked || !('speechSynthesis' in window)) return;
@@ -198,6 +270,7 @@ async function send(message) {
   if (!message.trim()) return;
   add('me', message);
   text.value = '';
+  setStatus('Hithanawa...');
   let res = await fetch('/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json',
@@ -222,6 +295,7 @@ async function send(message) {
   const data = await res.json().catch(() => ({}));
   const reply = data.reply || 'Podi prashnayak una. Ayeth try karanna.';
   add('jarvis', reply);
+  setStatus('Online · oyage assistant');
   speakOut(reply);
   loadProposals();  // a feature request may have made a proposal card
   loadKaliJobs();   // a Kali request may have made a job card
@@ -932,15 +1006,13 @@ document.getElementById('mic').addEventListener('click', async e => {
 });
 
 function showCommandButton() {
-  const div = document.createElement('div');
-  div.className = 'msg jarvis';
+  const div = add('jarvis', '');
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'commandBtn';
   btn.textContent = '🎤 Command eka kiyanna obanna';
   btn.addEventListener('click', () => recordCommand(btn));
   div.appendChild(btn);
-  chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
 }
 
