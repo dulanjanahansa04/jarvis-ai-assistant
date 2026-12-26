@@ -1227,3 +1227,20 @@ class TestProposal3SimHonest(_ScenarioBase):
         self.assertIn("mata ba", reply)
         self.assertNotIn("Tower", reply)
         self.assertNotIn("dBm", reply)
+
+    def test_why_not_write_code_for_sim(self):
+        # IMG_2283 exact phrase: fell to the API brain, errored,
+        # and he got the API-error/teach fallback. Must be a
+        # local honest operator-access explanation.
+        reply = respond(
+            "Ithin eka nisa thama mama oyata kiuwe ehema karanna "
+            "puluwan code ekak hadanna kiyala. Ai oya ehema "
+            "karanne naththe?")
+        self.assertIn("operator", reply)
+        self.assertIn("permission", reply)
+        self.assertIn("boru location", reply)
+        self.assertIn("Find My", reply)
+        self.assertNotIn("API eken error", reply)
+        self.assertNotIn("offline widihata", reply)
+        self.assertNotIn("therenne na", reply)
+        self.assertNotIn("pending", reply)

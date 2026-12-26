@@ -836,6 +836,42 @@ def _is_proposal_followup(lower):
     return False
 
 
+def _is_sim_code_followup(lower):
+    """IMG_2283: "Ithin eka nisa thama mama oyata kiuwe ehema
+    karanna puluwan code ekak hadanna kiyala. Ai oya ehema
+    karanne naththe?" - right after the honest SIM answer. It
+    fell through to the API brain, which errored, so he got the
+    API-error/teach fallback instead of the real explanation:
+    code cannot grant operator access. Answered locally."""
+    cmd = lower.strip().strip(".!?…").strip()
+    asks_why_not = bool(re.search(
+        r"\bai\b.*(karanna|karanne|hadanna).*(naththe|natthe|"
+        r"naththa|ba)\b", cmd))
+    if not asks_why_not:
+        return False
+    # The exact screenshot wording names no topic (the SIM topic
+    # is in the previous turn), so it matches on its own.
+    if "ehema karanna puluwan code" in cmd and \
+            ("kiuwe" in cmd or "kiwwe" in cmd or "kiuwa" in cmd):
+        return True
+    # Broader variants need SIM/phone context in the message, the
+    # recent history, or the latest proposal, so a generic
+    # "code ekak hadanna, ai karanne naththe?" about something
+    # else is not hijacked into a SIM answer.
+    if "code" not in cmd:
+        return False
+    context = cmd
+    for turn in memory.all_history()[-4:]:
+        context += " " + str(turn.get("user", "")).lower()
+        context += " " + str(turn.get("jarvis", "")).lower()
+    items = proposals.all_proposals()
+    if items:
+        context += " " + str(items[-1].get("title", "")).lower()
+    return any(w in context for w in (
+        "sim", "operator", "find my", "phone eka hoyanna",
+        "phone hoyanna", "location"))
+
+
 def _proposal_status_reply(lang):
     """Real status of the latest proposal; no hallucinated cards."""
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
@@ -1530,6 +1566,8 @@ def handle(command):
     if lower in {"date", "dinaya", "දිනය", "ada dinaya", "අද දිනය",
                  "ada kawadda"}:
         return _date_reply(lang)
+    if _is_sim_code_followup(lower):
+        return sim_tracker.why_code_cannot(lang)
     if ("sim" in lower and ("phone" in lower or "hoyanna" in lower)) or "phone eka hoyanna" in lower:
         return sim_tracker.locate_phone(lang)
     if lower.strip(".!?…") in {"wifi", "wifi status", "wi-fi",
