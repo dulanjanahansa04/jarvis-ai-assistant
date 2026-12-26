@@ -37,6 +37,11 @@ from core import (actions, brain, clock, commands, documents,
                   model, proposals, search, weather)
 from core.engine import respond  # noqa: E402
 
+# Real implementations, captured before _ScenarioBase mocks
+# them, for tests of the search/weather internals themselves.
+_REAL_SEARCH = search.search
+_REAL_WEATHER_DETAILED = weather.get_weather_detailed
+
 # (phrase, must_contain, must_not_contain)
 GREETINGS = [
     ("ayubowan", ["JARVIS"], []),
@@ -111,7 +116,9 @@ WEATHER = [
     ("weather eka Colombo wala kohomada", ["Colombo"], []),
     ("weather eka kiyanna", ["31°C"], []),
     ("wassa wadinawada ada", ["weather", "wassa chance"], ["therenne na"]),
-    ("heta weather eka kohomada", ["heta", "ada"], []),
+    ("heta weather eka kohomada",
+     ["Heta", "heta high 34", "wassa chance"],
+     ["thama balanna ba", "Ada Dubai"]),
     ("what is the weather in Dubai", ["Dubai", "31°C"], []),
     ("kalagunaya kohomada ada", ["31°C"], ["therenne na"]),
 ]
@@ -419,10 +426,19 @@ API_PHRASES = [
 ]
 
 
-def _fake_weather(city=None):
+def _fake_weather(city=None, tomorrow=False):
     place = (city or "Dubai").strip().title()
+    if tomorrow:
+        return ({
+            "city": place, "country": "", "day": "tomorrow",
+            "temperature_c": 34, "feels_like_c": 36,
+            "humidity_percent": None, "wind_kmh": 14,
+            "condition": "clear sky", "high_c": 34, "low_c": 26,
+            "rain_chance_percent": 20, "source": "Open-Meteo",
+        }, "")
     return ({
-        "city": place, "country": "", "temperature_c": 31,
+        "city": place, "country": "", "day": "today",
+        "temperature_c": 31,
         "feels_like_c": 33, "humidity_percent": 40, "wind_kmh": 10,
         "condition": "ahasa pahadili", "high_c": 35, "low_c": 27,
         "rain_chance_percent": 5, "source": "Open-Meteo",
@@ -997,6 +1013,123 @@ class TestInterfaceBugRound2(_ScenarioBase):
         self.assertIn("mathaka", prompt)
         self.assertIn("MEMORY/API RULE", prompt)
         self.assertIn("NOT erased", prompt)
+
+
+
+class TestInterfaceBugRound3(_ScenarioBase):
+    """2026-12-26 late interface round: ada wada, tool-name
+    leak, heta weather forecast, president search, spelling."""
+
+    def test_ada_wada_is_today_not_tomorrow(self):
+        self.run_conversation([
+            ("mage gym time eka heta 6ta mathaka thiyanna",
+             ["heta 6ta"], []),
+            ("ada wada monawada",
+             ["Ada wada kiyala mukuth save karala na",
+              "Heta dewal thiyenawa, ewa ada newei",
+              "gym time: heta 6ta"], []),
+            ("heta wada monawada",
+             ["Heta wada:", "gym time: heta 6ta"],
+             ["Ada wada kiyala"]),
+            ("ada plan eka",
+             ["Ada wada kiyala mukuth"], []),
+            ("mathak karanna ada 8ta wada yanna",
+             ["reminder eka damma"], []),
+            ("ada wada monawada",
+             ["Ada wada:", "ada 8ta wada yanna"], []),
+        ])
+
+    def test_no_internal_tool_names_in_reply(self):
+        from core import language
+        reply = language.clean_reply(
+            "search_internet tool eken hoyala, get_weather "
+            "eken balala, remember_fact eken mathaka "
+            "thiyagaththa. visthara nethnam oone behe.",
+            "singlish")
+        for name in tools.TOOL_NAMES:
+            self.assertNotIn(name, reply)
+        self.assertIn("internet search", reply)
+        self.assertIn("wisthara nathnam one ba", reply)
+        prompt = language.system_prompt("singlish")
+        self.assertIn("NO INTERNAL NAMES RULE", prompt)
+        self.assertIn("DAY RULE", prompt)
+        self.assertIn("ada = today, heta = tomorrow", prompt)
+
+    def test_heta_weather_is_tomorrow_forecast(self):
+        reply = respond("heta weather eka kohomada")
+        self.assertIn("Heta Dubai wala weather eka", reply)
+        self.assertIn("heta high 34°C, low 26°C", reply)
+        self.assertIn("wassa chance eka 20%", reply)
+        self.assertNotIn("thama balanna ba", reply)
+        self.assertNotIn("Ada Dubai", reply)
+        # Tool layer passes day through too.
+        result = json.loads(tools.execute_tool(
+            "get_weather", {"city": "Dubai", "day": "tomorrow"}))
+        self.assertEqual(result["day"], "tomorrow")
+        self.assertEqual(result["high_c"], 34)
+
+    def test_open_meteo_tomorrow_daily_index(self):
+        forecast = {
+            "current": {"temperature_2m": 31.0,
+                        "relative_humidity_2m": 40,
+                        "apparent_temperature": 33.0,
+                        "weather_code": 0, "wind_speed_10m": 10.0},
+            "daily": {
+                "time": ["2026-12-26", "2026-12-27"],
+                "weather_code": [0, 61],
+                "temperature_2m_max": [35.0, 30.0],
+                "temperature_2m_min": [27.0, 25.0],
+                "apparent_temperature_max": [37.0, 32.0],
+                "apparent_temperature_min": [28.0, 26.0],
+                "precipitation_probability_max": [5, 80],
+                "wind_speed_10m_max": [12.0, 20.0]}}
+        with mock.patch("core.weather._fetch_json",
+                        return_value=forecast) as fetch:
+            result, _detail = _REAL_WEATHER_DETAILED(
+                "Dubai", tomorrow=True)
+        self.assertEqual(result["day"], "tomorrow")
+        self.assertEqual(result["date"], "2026-12-27")
+        self.assertEqual(result["high_c"], 30.0)
+        self.assertEqual(result["low_c"], 25.0)
+        self.assertEqual(result["condition"], "light rain")
+        self.assertEqual(result["rain_chance_percent"], 80)
+        self.assertIn("forecast_days=2", fetch.call_args[0][0])
+        self.assertIn("daily=", fetch.call_args[0][0])
+
+    def test_president_search_names_current_holder(self):
+        self.assertEqual(
+            search.clean_query("Sri Lanka janadhipathi kawda"),
+            "president of Sri Lanka")
+        self.assertEqual(
+            search.clean_query(
+                "Sri Lankawe janadhipathi kawda"),
+            "president of Sri Lanka")
+        extract = {
+            "query": {"pages": {"1": {"extract":
+                "The president of Sri Lanka is the head of "
+                "state. The incumbent president is Anura "
+                "Kumara Dissanayake, since 23 September 2024."}}}}
+        with mock.patch.object(search, "_fetch_json",
+                               return_value=extract) as fetch:
+            result = _REAL_SEARCH(
+                "Sri Lanka janadhipathi kawda", "singlish")
+        self.assertIn("Anura Kumara Dissanayake",
+                      result["answer"])
+        self.assertIn("titles=President+of+Sri+Lanka",
+                      fetch.call_args[0][0])
+        # Chat phrase routes to search (mocked in base class).
+        self.run_conversation([
+            ("Sri Lanka janadhipathi kawda", ["Mock answer"], []),
+        ])
+
+    def test_spelling_prompt_expanded(self):
+        prompt = commands.language.system_prompt("singlish")
+        for needle in ("nathnam (never nethnam)",
+                       "one (never oone)", "ba (never behe)",
+                       "Singlish (never Sinhlish)",
+                       "janadhipathi", "aganuwara",
+                       "never $...$ markup"):
+            self.assertIn(needle, prompt)
 
 
 class TestScenarioCount(unittest.TestCase):

@@ -44,7 +44,7 @@ import urllib.error
 import urllib.request
 
 from core import memory, tools
-from core.language import system_prompt
+from core.language import clean_reply, system_prompt
 from core.models.base import ModelAdapter, unavailable
 
 TIMEOUT_SECONDS = 15
@@ -164,11 +164,15 @@ class ApiModel(ModelAdapter):
         return self._content_or_unavailable(message, lang)
 
     @staticmethod
-    def _content_or_unavailable(message, lang):
+    def _content_or_unavailable(message, lang, clean=True):
         reply = str(message.get("content") or "").strip()
         # Some reasoning models leak <think>...</think> into content.
         reply = re.sub(r"<think>.*?</think>", "", reply,
                        flags=re.DOTALL).strip()
+        if clean:
+            # No internal tool names / known misspellings reach
+            # Dulanjan (proposal code via generate_raw is exempt).
+            reply = clean_reply(reply, lang)
         if not reply:
             unavailable(
                 lang,
@@ -215,7 +219,8 @@ class ApiModel(ModelAdapter):
         message = self._completion(
             messages, max_tokens=max_tokens, lang=lang,
             reasoning=reasoning, use_tools=False)
-        return self._content_or_unavailable(message, lang)
+        return self._content_or_unavailable(message, lang,
+                                            clean=False)
 
     def _completion(self, messages, max_tokens=800,
                     lang="singlish", reasoning="low",

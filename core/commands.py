@@ -381,7 +381,8 @@ def _weather_reply(lang, city, tomorrow=False):
     bare "hoyaganna bari una".
     """
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
-    result, detail = weather.get_weather_detailed(city)
+    result, detail = weather.get_weather_detailed(
+        city, tomorrow=tomorrow)
     if not result:
         reply = pick(
             "%s කාලගුණය හොයාගන්න බැරි වුණා. Internet එක බලලා "
@@ -421,32 +422,145 @@ def _weather_reply(lang, city, tomorrow=False):
                            "wind %s km/h" % wind))
     today = []
     if high is not None and low is not None:
-        today.append(pick("අද උපරිම %s°C, අවම %s°C" % (high, low),
-                          "ada high %s°C, low %s°C" % (high, low),
-                          "today's high %s°C, low %s°C"
-                          % (high, low)))
+        if tomorrow:
+            today.append(pick(
+                "හෙට උපරිම %s°C, අවම %s°C" % (high, low),
+                "heta high %s°C, low %s°C" % (high, low),
+                "tomorrow's high %s°C, low %s°C" % (high, low)))
+        else:
+            today.append(pick(
+                "අද උපරිම %s°C, අවම %s°C" % (high, low),
+                "ada high %s°C, low %s°C" % (high, low),
+                "today's high %s°C, low %s°C" % (high, low)))
     if rain is not None:
         today.append(pick("වැස්ස chance එක %s%%" % rain,
                           "wassa chance eka %s%%" % rain,
                           "rain chance %s%%" % rain))
-    reply = pick("අද %s කාලගුණය: " % place,
-                 "Ada %s wala weather eka: " % place,
-                 "Weather in %s today: " % place)
     if tomorrow:
-        # Only today's live weather is available; say so plainly
-        # instead of presenting today as tomorrow.
-        reply = pick(
-            "හෙට weather එක තාම බලන්න බැහැ, අද එක කියන්නම්. ",
-            "Heta weather eka thama balanna ba, ada eka "
-            "kiyannam. ",
-            "I can't check tomorrow's weather yet; here's "
-            "today's. ") + reply
+        # Real heta forecast (Open-Meteo daily index 1 /
+        # wttr.in weather[1]) - never today dressed as heta.
+        reply = pick("හෙට %s කාලගුණය: " % place,
+                     "Heta %s wala weather eka: " % place,
+                     "Weather in %s tomorrow: " % place)
+        # Temperature part is the forecast high; the high/low
+        # detail below says so, so drop the bare temp part.
+        parts = [part for part in parts
+                 if not part.endswith("°C")]
+    else:
+        reply = pick("අද %s කාලගුණය: " % place,
+                     "Ada %s wala weather eka: " % place,
+                     "Weather in %s today: " % place)
     reply += ", ".join(parts) + "."
     if detail:
         reply += " " + ", ".join(detail) + "."
     if today:
         reply += " " + ", ".join(today) + "."
     return reply + " (%s)" % result.get("source", "Open-Meteo")
+
+
+_DAY_WORDS = {
+    "today": ("ada", "today", "අද"),
+    "tomorrow": ("heta", "tomorrow", "හෙට"),
+}
+
+
+def _day_items(day):
+    """Saved items that belong to `day` ('today'/'tomorrow').
+
+    An item counts only when it names that day and not the
+    other one, so a "heta 6ta gym" fact can never be reported
+    as today's work (live bug: "ada wada monawada" answered
+    with tomorrow's plan).
+    """
+    mine = _DAY_WORDS[day]
+    other = _DAY_WORDS["tomorrow" if day == "today" else "today"]
+    items = []
+
+    def belongs(text):
+        low = str(text or "").lower()
+        return any(w in low for w in mine) and not any(
+            w in low for w in other)
+
+    for item in memory.all_reminders():
+        text = item.get("text", "") if isinstance(item, dict) \
+            else str(item)
+        if belongs(text):
+            items.append(text)
+    for key, value in memory.all_facts().items():
+        if belongs(value):
+            items.append("%s: %s" % (key, value))
+    for note in memory.all_notes():
+        if belongs(note):
+            items.append(str(note))
+    return items
+
+
+def _day_work_reply(lang, lower):
+    """'Ada wada monawada?' -> TODAY's saved work only.
+
+    'Heta wada/plan eka' is the mirror image. Returns None
+    when the phrase is not a day-work question (weather, date
+    and feature requests are not).
+    """
+    # Question forms only: a statement like "satahana: ada
+    # wada iwara una" (a note) or "mama ada monada kale"
+    # (past) is NOT asking for today's work list.
+    match = re.match(
+        r"(?:mage\s+|mata\s+)?(ada|heta|today|tomorrow)\s+"
+        r"(?:wada|plan|schedule|work)(?:\s+eka)?"
+        r"(?:\s+(?:monawada|monada|mokakda))?\s*[?.!]*$",
+        lower)
+    if not match:
+        match = re.match(
+            r"(?:mata\s+)?(ada|heta|today|tomorrow)\s+"
+            r"(?:monawada|monada)\s+"
+            r"(?:karanna thiyenne|wada|plan)\s*[?.!]*$",
+            lower)
+    if not match:
+        match = re.match(
+            r"(?:what(?:'s| is)?\s+(?:my\s+)?"
+            r"(?:work|plan|schedule)\s+"
+            r"(?:for\s+)?(today|tomorrow))\s*[?.!]*$",
+            lower)
+    if not match and re.match(
+            r"(අද|හෙට)\s+(වැඩ|කරන්න තියෙන්නේ)", lower):
+        day = "today" if lower.startswith("අද") else "tomorrow"
+        match = True
+    if not match:
+        return None
+    if match is not True:
+        day = "today" if match.group(1) in ("ada", "today") \
+            else "tomorrow"
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    items = _day_items(day)
+    other_day = "tomorrow" if day == "today" else "today"
+    other_items = _day_items(other_day)
+    if day == "today":
+        head = pick("අද වැඩ:", "Ada wada:", "Today's work:")
+        empty = pick("අද වැඩ කියලා මුකුත් save කරලා නැහැ.",
+                     "Ada wada kiyala mukuth save karala na.",
+                     "Nothing saved for today.")
+        other_head = pick("හෙට දේවල් තියෙනවා, ඒවා අද නෙවෙයි:",
+                          "Heta dewal thiyenawa, ewa ada "
+                          "newei:",
+                          "Tomorrow has items, but they are "
+                          "not today:")
+    else:
+        head = pick("හෙට වැඩ:", "Heta wada:", "Tomorrow's work:")
+        empty = pick("හෙට වැඩ කියලා මුකුත් save කරලා නැහැ.",
+                     "Heta wada kiyala mukuth save karala na.",
+                     "Nothing saved for tomorrow.")
+        other_head = pick("අද දේවල් තියෙනවා, ඒවා හෙට නෙවෙයි:",
+                          "Ada dewal thiyenawa, ewa heta "
+                          "newei:",
+                          "Today has items, but they are "
+                          "not tomorrow:")
+    lines = [head] + ["- " + item for item in items] \
+        if items else [empty]
+    if other_items:
+        lines.append(other_head)
+        lines += ["- " + item for item in other_items]
+    return "\n".join(lines)
 
 
 def _teach_reply(lang, question, answer):
@@ -1431,6 +1545,9 @@ def handle(command):
     reply = _followup_reply(lang, lower)
     if reply:
         return reply
+    reply = _day_work_reply(lang, lower)
+    if reply:
+        return reply
 
     # --- learning: Dulanjan teaches JARVIS ---
     match = re.match(
@@ -2034,6 +2151,19 @@ def handle(command):
         webbrowser.open(url)
         return pick("%s open කරනවා..." % site, "%s open karanawa..." % site,
                     "Opening %s..." % site)
+
+    # --- who is the president/PM: search, never guess ---
+    # "Sri Lanka janadhipathi kawda" must name the current
+    # holder from a source, not the brain's memory.
+    if re.search(r"\b(janadhipathi|janadhipathiya|agamathi|"
+                 r"president|prime minister)\b|ජනාධිපති|අගමැති",
+                 lower) and re.search(
+                     r"\b(kawda|kawuda|who)\b|කවුද", lower):
+        found = _search_reply(lang, text)
+        if found:
+            return found
+        # Search found nothing: fall through to the brain /
+        # teach fallback instead of inventing a name.
 
     # --- explicit internet search (learned answers already won) ---
     match = re.match(

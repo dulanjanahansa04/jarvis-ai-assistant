@@ -1801,7 +1801,8 @@ class TestStage1Tools(unittest.TestCase):
                 mock.patch("core.tools.internet_search") \
                 as search_mock:
             reply = handle("Dubai wala ada weather eka kohomada?")
-        weather_mock.assert_called_once_with("Dubai")
+        weather_mock.assert_called_once_with(
+                "Dubai", tomorrow=False)
         search_mock.assert_not_called()
         self.assertEqual(self.payloads, [])  # brain not needed
         self.assertIn("Dubai", reply)
@@ -1836,7 +1837,8 @@ class TestStage1Tools(unittest.TestCase):
             reply = handle("Mata ada dawas gana wistharayak "
                            "kiyanna puluwanda?")
         self.assertIn("38°C", reply)
-        weather_mock.assert_called_once_with("Dubai")
+        weather_mock.assert_called_once_with(
+                "Dubai", tomorrow=False)
         names = [t["function"]["name"]
                  for t in self.payloads[0]["tools"]]
         self.assertIn("get_weather", names)
@@ -2034,7 +2036,11 @@ class TestStage1Tools(unittest.TestCase):
                      "approve_kali_job", "approve_action",
                      "delete_document", "run_shell"):
             result = json.loads(tools.execute_tool(name, {}))
-            self.assertIn("unknown tool", result["error"])
+            self.assertIn("not available", result["error"])
+            # No internal tool names leak to the brain reply.
+            self.assertNotIn("available_tools", result)
+            for tool_name in tools.TOOL_NAMES:
+                self.assertNotIn(tool_name, result["error"])
 
     def test_tool_loop_max_three_rounds(self):
         calls = [self._tool_call("get_time", {},
@@ -2498,8 +2504,8 @@ class TestVersionAndUpdateTime(unittest.TestCase):
 
     def test_updated_stamp_current_release(self):
         self.assertEqual(version.UPDATED,
-                         "2026-12-26 22:47 Asia/Dubai")
-        self.assertIn("22:47", handle(
+                         "2026-12-26 23:57 Asia/Dubai")
+        self.assertIn("23:57", handle(
             "Aluth update eka una welawa kiyada?"))
 
     def test_name_defaults_to_dulanjan(self):

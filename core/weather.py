@@ -133,7 +133,7 @@ def _geocode(city):
     return results[0] if results else None
 
 
-def _forecast(latitude, longitude):
+def _forecast(latitude, longitude, days=1):
     url = "https://api.open-meteo.com/v1/forecast?" + \
         urllib.parse.urlencode({
             "latitude": latitude,
@@ -142,10 +142,12 @@ def _forecast(latitude, longitude):
                        "apparent_temperature,is_day,weather_code,"
                        "wind_speed_10m",
             "daily": "weather_code,temperature_2m_max,"
-                     "temperature_2m_min,"
-                     "precipitation_probability_max",
+                     "temperature_2m_min,apparent_temperature_max,"
+                     "apparent_temperature_min,"
+                     "precipitation_probability_max,"
+                     "wind_speed_10m_max",
             "timezone": "auto",
-            "forecast_days": "1",
+            "forecast_days": str(days),
         })
     return _fetch_json(url)
 
@@ -153,6 +155,12 @@ def _forecast(latitude, longitude):
 def _first(values):
     if isinstance(values, list) and values:
         return values[0]
+    return None
+
+
+def _at(values, index):
+    if isinstance(values, list) and len(values) > index:
+        return values[index]
     return None
 
 
@@ -169,8 +177,12 @@ def _error_text(source, exc):
     return " ".join(text.split())[:160]
 
 
-def _open_meteo(city):
-    """Open-Meteo result dict; raises on any failure."""
+def _open_meteo(city, tomorrow=False):
+    """Open-Meteo result dict; raises on any failure.
+
+    tomorrow=True reads daily index 1 (heta forecast) instead
+    of presenting today's weather as tomorrow's.
+    """
     known = KNOWN_CITIES.get(city.strip().lower())
     if known:
         name, country, latitude, longitude = known
@@ -182,22 +194,50 @@ def _open_meteo(city):
         country = place.get("country") or ""
         latitude = place["latitude"]
         longitude = place["longitude"]
-    data = _forecast(latitude, longitude)
+    data = _forecast(latitude, longitude,
+                     days=2 if tomorrow else 1)
     current = data.get("current") or {}
     daily = data.get("daily") or {}
+    index = 1 if tomorrow else 0
+    high = _at(daily.get("temperature_2m_max"), index)
+    if tomorrow:
+        if high is None:
+            raise LookupError("no tomorrow forecast in reply")
+        code = _at(daily.get("weather_code"), index)
+        return {
+            "city": name,
+            "country": country,
+            "day": "tomorrow",
+            "date": _at(daily.get("time"), index),
+            "temperature_c": high,
+            "feels_like_c": _at(
+                daily.get("apparent_temperature_max"), index),
+            "humidity_percent": None,
+            "wind_kmh": _at(daily.get("wind_speed_10m_max"),
+                            index),
+            "condition": _CONDITIONS.get(code, "unknown"),
+            "weather_code": code,
+            "high_c": high,
+            "low_c": _at(daily.get("temperature_2m_min"), index),
+            "rain_chance_percent": _at(
+                daily.get("precipitation_probability_max"), index),
+            "source": "Open-Meteo",
+        }
     if current.get("temperature_2m") is None:
         raise LookupError("no current temperature in reply")
     code = current.get("weather_code")
     return {
         "city": name,
         "country": country,
+        "day": "today",
+        "date": _at(daily.get("time"), 0),
         "temperature_c": current.get("temperature_2m"),
         "feels_like_c": current.get("apparent_temperature"),
         "humidity_percent": current.get("relative_humidity_2m"),
         "wind_kmh": current.get("wind_speed_10m"),
         "condition": _CONDITIONS.get(code, "unknown"),
         "weather_code": code,
-        "high_c": _first(daily.get("temperature_2m_max")),
+        "high_c": high,
         "low_c": _first(daily.get("temperature_2m_min")),
         "rain_chance_percent": _first(
             daily.get("precipitation_probability_max")),
@@ -205,8 +245,11 @@ def _open_meteo(city):
     }
 
 
-def _wttr(city):
-    """wttr.in format=j1 result dict; raises on any failure."""
+def _wttr(city, tomorrow=False):
+    """wttr.in format=j1 result dict; raises on any failure.
+
+    tomorrow=True reads weather[1] (heta), not weather[0].
+    """
     url = "https://wttr.in/%s?format=j1" % urllib.parse.quote(city)
     data = _fetch_json(url)
     current_list = data.get("current_condition") or []
@@ -224,7 +267,10 @@ def _wttr(city):
     known = KNOWN_CITIES.get(city.strip().lower())
     if known:
         name, country = known[0], known[1]
-    today = _first(data.get("weather")) or {}
+    days = data.get("weather") or []
+    today = _at(days, 1 if tomorrow else 0) or {}
+    if tomorrow and not today:
+        raise LookupError("no tomorrow forecast in reply")
     rain_chance = None
     for hour in today.get("hourly") or []:
         chance = _num(hour.get("chanceofrain"))
@@ -233,13 +279,26 @@ def _wttr(city):
             rain_chance = chance
     description = (_first(current.get("weatherDesc")) or {}) \
         .get("value", "").strip().lower()
+    if tomorrow:
+        hourly = today.get("hourly") or []
+        midday = _at(hourly, len(hourly) // 2) or {}
+        description = (_first(midday.get("weatherDesc")) or {}) \
+            .get("value", "").strip().lower() or description
+        temperature = _num(today.get("maxtempC"))
+        if temperature is None:
+            raise LookupError("no tomorrow forecast in reply")
     return {
         "city": name,
         "country": country,
+        "day": "tomorrow" if tomorrow else "today",
+        "date": today.get("date"),
         "temperature_c": temperature,
-        "feels_like_c": _num(current.get("FeelsLikeC")),
-        "humidity_percent": _num(current.get("humidity")),
-        "wind_kmh": _num(current.get("windspeedKmph")),
+        "feels_like_c": None if tomorrow else _num(
+            current.get("FeelsLikeC")),
+        "humidity_percent": None if tomorrow else _num(
+            current.get("humidity")),
+        "wind_kmh": None if tomorrow else _num(
+            current.get("windspeedKmph")),
         "condition": description or "unknown",
         "weather_code": _num(current.get("weatherCode")),
         "high_c": _num(today.get("maxtempC")),
@@ -249,7 +308,7 @@ def _wttr(city):
     }
 
 
-def get_weather_detailed(city=None):
+def get_weather_detailed(city=None, tomorrow=False):
     """(result_dict_or_None, error_detail) for `city`.
 
     Tries Open-Meteo first, then wttr.in. On success the detail
@@ -267,7 +326,7 @@ def get_weather_detailed(city=None):
     for source, fetch in (("Open-Meteo", _open_meteo),
                           ("wttr.in", _wttr)):
         try:
-            result = fetch(city)
+            result = fetch(city, tomorrow=tomorrow)
         except Exception as exc:  # offline/timeout/blocked/bad JSON
             errors.append(_error_text(source, exc))
             continue
@@ -277,7 +336,7 @@ def get_weather_detailed(city=None):
     return None, _last_error
 
 
-def get_weather(city=None):
+def get_weather(city=None, tomorrow=False):
     """Current weather for `city` (default Dubai) or None.
 
     Returns a plain dict the tool layer / local reply can format:
@@ -286,5 +345,6 @@ def get_weather(city=None):
     source. Unknown city / offline / bad reply -> None; use
     get_weather_detailed() when the failure reason matters.
     """
-    result, _detail = get_weather_detailed(city)
+    result, _detail = get_weather_detailed(
+        city, tomorrow=tomorrow)
     return result

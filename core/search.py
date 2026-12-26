@@ -31,7 +31,11 @@ _MAX_ANSWER = 500
 _TRANSLATE = {
     "aganuwara": "capital",
     "janadhipathi": "president",
+    "janadhipathiya": "president",
     "agamathi": "prime minister",
+    "agamathiya": "prime minister",
+    "lankawe": "Sri Lanka",
+    "lankawa": "Sri Lanka",
     "rataka": "country",
     "rata": "country",
     "nagaraya": "city",
@@ -106,6 +110,8 @@ def clean_query(query):
         words.append(_TRANSLATE.get(lower, word))
     words = [w for w in words if w.lower() not in _QUESTION]
     cleaned = " ".join(words).strip()
+    cleaned = re.sub(r"\bSri Sri Lanka\b", "Sri Lanka",
+                     cleaned, flags=re.IGNORECASE)
     for attribute in _ATTRIBUTES:
         if cleaned.lower().endswith(" " + attribute):
             subject = cleaned[:-(len(attribute) + 1)].strip()
@@ -224,6 +230,56 @@ def _wikipedia(query, wiki_lang):
             "link": link, "title": data.get("title", "")}
 
 
+
+_ROLE_RE = re.compile(
+    r"^(president|prime minister) of (.+)$", re.IGNORECASE)
+
+
+def _wikipedia_holder(role, place):
+    """Current holder of an office, from the office article.
+
+    "president of Sri Lanka" as a plain summary often never
+    names the person. The article intro does ("The incumbent
+    ... is X, since ..."), so fetch the intro extract and
+    return the sentence that names the current holder.
+    """
+    title = "%s of %s" % (role.capitalize(), place)
+    url = "https://en.wikipedia.org/w/api.php?" + \
+        urllib.parse.urlencode({
+            "action": "query", "prop": "extracts",
+            "exintro": "1", "explaintext": "1",
+            "titles": title, "format": "json"})
+    data = _fetch_json(url)
+    pages = ((data.get("query") or {}).get("pages") or {})
+    extract = ""
+    for page in pages.values():
+        extract = (page.get("extract") or "").strip()
+        if extract:
+            break
+    if not extract:
+        return None
+    sentences = re.split(r"(?<=[.!?])\s+", extract)
+    chosen = None
+    for sentence in sentences:
+        low = sentence.lower()
+        if role in low and ("incumbent" in low
+                            or "current" in low):
+            chosen = sentence.strip()
+            break
+    if chosen is None:
+        for sentence in sentences:
+            low = sentence.lower()
+            if role in low and "since" in low:
+                chosen = sentence.strip()
+                break
+    if not chosen:
+        return None
+    return {"answer": _shorten(chosen), "source": "Wikipedia",
+            "link": "https://en.wikipedia.org/wiki/"
+                    + urllib.parse.quote(title.replace(" ", "_")),
+            "title": title}
+
+
 def search(query, lang=None):
     """Look up `query`; return {answer, source, link} or None.
 
@@ -238,6 +294,29 @@ def search(query, lang=None):
         return None
     lang = lang or language.detect(query)
     cleaned = clean_query(query) or query
+    role_match = _ROLE_RE.match(cleaned)
+    if role_match:
+        # "Sri Lanka janadhipathi kawda" -> cleaned "president
+        # of Sri Lanka": name the CURRENT holder from the
+        # office article / a who-question, never a generic
+        # summary that may not contain the name at all.
+        role, place = role_match.group(1).lower(), \
+            role_match.group(2).strip()
+        attempts = [
+            lambda: _wikipedia_holder(role, place),
+            lambda: _duckduckgo(
+                "who is the %s of %s" % (role, place)),
+            lambda: _wikipedia(cleaned, "en"),
+        ]
+        for attempt in attempts:
+            try:
+                result = attempt()
+            except Exception:
+                result = None
+            if result and result.get("answer") and \
+                    is_relevant(cleaned, result):
+                return result
+        return None
 
     if lang == language.SINHALA:
         attempts = [

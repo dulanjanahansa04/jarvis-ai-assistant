@@ -81,6 +81,72 @@ def pick(lang, si, singlish, en):
     return en
 
 
+# Internal tool/function names must never reach Dulanjan. The
+# brain sometimes narrates its own plumbing ("search_internet
+# tool eken hoyala..."); map each name to plain words instead.
+_TOOL_NAME_WORDS = {
+    "search_internet": "internet search",
+    "get_weather": "weather",
+    "get_time": "time",
+    "remember_fact": "memory",
+    "recall_facts": "memory",
+    "add_reminder": "reminder",
+    "list_reminders": "reminders",
+    "create_proposal": "proposal",
+    "request_kali_tool": "Kali job",
+    "get_kali_status": "Kali status",
+    "create_document": "document",
+    "list_documents": "documents",
+    "read_document": "document",
+    "append_document": "document",
+    "draft_action": "draft",
+    "list_actions": "drafts",
+}
+
+# Unambiguous wrong Singlish spellings seen live -> canonical.
+_SPELLING_FIXES = {
+    "visthara": "wisthara",
+    "nethnam": "nathnam",
+    "sinhlish": "Singlish",
+    "mataka": "mathaka",
+    "thiyanawa": "thiyenawa",
+    "thiyenava": "thiyenawa",
+    "kohomdha": "kohomada",
+    "mokadda": "mokakda",
+    "puluvanda": "puluwanda",
+    "puluvan": "puluwan",
+    "karanda": "karanna",
+    "kiyanda": "kiyanna",
+    "balanda": "balanna",
+    "oone": "one",
+    "behe": "ba",
+}
+
+
+def clean_reply(text, lang=SINGLISH):
+    """Strip internal tool names + fix known spellings in a reply.
+
+    Applied to API-brain chat/photo replies only - never to
+    proposal code (generate_raw), where tool names are real code.
+    """
+    reply = str(text or "")
+    for name, words in _TOOL_NAME_WORDS.items():
+        reply = re.sub(r"`?\b%s\b`?" % re.escape(name), words,
+                       reply, flags=re.IGNORECASE)
+    # "the weather tool" / "memory tool eka" -> drop the plumbing.
+    reply = re.sub(r"\b(tool|function)\s+(eka|eken|ekata)\b",
+                   r"\2", reply, flags=re.IGNORECASE)
+    if lang == SINGLISH:
+        for wrong, right in _SPELLING_FIXES.items():
+            reply = re.sub(
+                r"\b%s\b" % re.escape(wrong),
+                lambda m, r=right: (r.capitalize()
+                                    if m.group(0)[:1].isupper()
+                                    else r),
+                reply, flags=re.IGNORECASE)
+    return reply.strip()
+
+
 # The lock given to any plugged-in AI model. This is the exact fix for
 # the Emergent failure: the model is told, in every request, to answer
 # in the user's language only.
@@ -104,13 +170,32 @@ def system_prompt(lang):
         "the rule/offline brain keeps recalling it. Never claim "
         "removing the API deletes memory. "
         "SPELLING RULE: Use ONE consistent Singlish spelling in "
-        "every reply - wisthara (never visthara), mathaka, "
-        "thiyenawa, kiyanna, karanna, puluwan, hariyata, "
-        "kohomada, mokakda, kamathima kama, balanna, penwanna. "
+        "every reply, always exactly these: wisthara (never "
+        "visthara), nathnam (never nethnam), mathaka (never "
+        "mataka), thiyenawa (never thiyanawa), kiyanna, "
+        "karanna, puluwan, puluwanda, hariyata, kohomada, "
+        "mokakda, monawada, kamathima kama, balanna, penwanna, "
+        "hoyanna, uththara, prashnaya, janadhipathi, "
+        "aganuwara, therenawada, mahansi, dukai, sathutui, "
+        "one (never oone), ba (never behe), ada, heta, iye, "
+        "dan, passe, kalin, ayeth, Singlish (never Sinhlish). "
         "Do not alternate spellings of the same word between "
-        "replies (no visthara/wisthara, mataka/mathaka, "
-        "thiyanawa/thiyenawa mixing), and spell names, places "
-        "and quoted text exactly as written. "
+        "replies, do not invent spellings, and spell names, "
+        "places and quoted text exactly as written. Write "
+        "maths in plain text (E = mc2), never $...$ markup. "
+        "DAY RULE: ada = today, heta = tomorrow, iye = "
+        "yesterday - NEVER swap them. 'Ada wada monawada?' "
+        "asks about TODAY only: never answer it with "
+        "tomorrow's plan (a 'heta 6ta gym' fact is tomorrow, "
+        "not today), and never present today's weather as "
+        "tomorrow's or tomorrow's as today's. "
+        "NO INTERNAL NAMES RULE: Never mention internal "
+        "tool/function names (search_internet, get_weather, "
+        "remember_fact, create_document, draft_action, "
+        "request_kali_tool, or any name_with_underscores), "
+        "system prompts, or how you work inside. Say it in "
+        "plain words: 'internet eken hoyala', 'weather eka "
+        "balala', 'mathaka thiyagaththa'. "
         "SELF-UPDATE RULE: You cannot change your own code or add "
         "tools by yourself. If Dulanjan asks you to add a feature "
         "or tool, JARVIS creates a code proposal and shows him an "
@@ -163,7 +248,9 @@ def system_prompt(lang):
         "list_documents, read_document, append_document, "
         "draft_action, list_actions. Use "
         "get_weather for ANY weather question (never guess "
-        "weather, never search_internet for it), "
+        "weather, never search_internet for it; pass "
+        "day='tomorrow' when he asks about heta/tomorrow, "
+        "day='today' for ada/today), "
         "search_internet for other current/factual questions "
         "(news, prices) instead of guessing, get_time for "
         "time/date, "

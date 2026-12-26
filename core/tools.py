@@ -68,15 +68,22 @@ TOOL_DEFINITIONS = [
     ),
     _fn(
         "get_weather",
-        "Get the current live weather for a city (temperature, "
-        "condition, humidity, wind, today's high/low and rain "
-        "chance). Use for ANY weather question, e.g. 'Dubai wala "
-        "ada weather eka kohomada?'. Never guess weather and "
-        "never use search_internet for it.",
+        "Get live weather for a city (temperature, condition, "
+        "humidity, wind, high/low and rain chance). Use for "
+        "ANY weather question, e.g. 'Dubai wala ada weather "
+        "eka kohomada?'. Pass day='tomorrow' for heta/"
+        "tomorrow questions, day='today' for ada/today - "
+        "never present one day's weather as the other's. "
+        "Never guess weather and never use search_internet "
+        "for it.",
         {"city": {"type": "string",
                   "description": "City name, e.g. 'Dubai'. "
                                  "Use 'Dubai' if he does not "
-                                 "name a place."}},
+                                 "name a place."},
+         "day": {"type": "string",
+                 "enum": ["today", "tomorrow"],
+                 "description": "'tomorrow' for heta, "
+                                "'today' for ada."}},
         ["city"],
     ),
     _fn(
@@ -259,7 +266,10 @@ def _search_internet(args, lang):
 
 def _get_weather(args, lang):
     city = _clean(args.get("city"), _MAX_CITY) or weather.default_city()
-    result, detail = weather.get_weather_detailed(city)
+    tomorrow = str(args.get("day") or "").strip().lower() in (
+        "tomorrow", "heta") or bool(args.get("tomorrow"))
+    result, detail = weather.get_weather_detailed(
+        city, tomorrow=tomorrow)
     if not result:
         return {"city": city, "found": False,
                 "error_detail": detail,
@@ -478,8 +488,9 @@ def execute_tool(name, arguments, lang="singlish"):
     """
     handler = _HANDLERS.get(name)
     if handler is None:
-        result = {"error": "unknown tool: %s" % name,
-                  "available_tools": TOOL_NAMES}
+        result = {"error": "that action is not available; "
+                           "say so plainly, do not name "
+                           "internal tools"}
     else:
         if isinstance(arguments, str):
             try:
@@ -492,6 +503,8 @@ def execute_tool(name, arguments, lang="singlish"):
         try:
             result = handler(arguments, lang)
         except Exception as exc:  # noqa: BLE001 - explain, not crash
-            result = {"error": "tool %s failed: %s"
-                      % (name, type(exc).__name__)}
+            result = {"error": "that action failed (%s); "
+                               "say so plainly, do not name "
+                               "internal tools"
+                      % type(exc).__name__}
     return json.dumps(result, ensure_ascii=False)
