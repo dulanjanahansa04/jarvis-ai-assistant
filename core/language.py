@@ -25,7 +25,7 @@ _SINHALA_CHARS = re.compile(r"[\u0D80-\u0DFF]")
 # Common Singlish words. One strong word is enough; these are words an
 # English sentence would not normally contain.
 _SINGLISH_WORDS = {
-    "mata", "oya", "oyata", "oyage", "mama", "mage", "mokakda", "mokadda",
+    "mata", "oya", "oyata", "oyage", "mama", "mage", "mokakda", "mokada", "naththe", "danatamath", "mokadda",
     "kohomada", "kohoma", "kawadda", "kawada", "kiyanna", "kiyala",
     "karanna", "karala", "thiyenawa", "thiyenne", "thiyaganna", "naha",
     "nae", "neda", "ow", "hari", "hoda", "hodai", "welawa", "ada",

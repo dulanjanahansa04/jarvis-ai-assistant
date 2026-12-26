@@ -1211,3 +1211,19 @@ class TestScenarioCount(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestProposal3SimHonest(_ScenarioBase):
+    def test_sim_honest_and_followups(self):
+        from core import proposals
+        prop = proposals.create_proposal("Sim eka haraha phone eka hoyana feature eka", "sim", [{"path":"core/sim_tracker.py","content":"# sim\n"}], request="sim eka haraha phone hoyanna")
+        proposals._update(prop["id"], status="applied", commit_sha="f9561fb5785")
+        for phrase in ["Proposal #3 mokada une?",
+                       "Eka danatamath karala thiyenne. Eth ai wada karanne naththe?",
+                       "Ko ithin mata kisima features ekak add una kiyala update ekak dunne nane?"]:
+            reply = respond(phrase)
+            self.assertIn("apply wela iwarai", reply, phrase)
+            self.assertNotIn("pending thiyenawa", reply)
+        reply = respond("sim eka haraha phone eka hoyanna")
+        self.assertIn("mata ba", reply)
+        self.assertNotIn("Tower", reply)
+        self.assertNotIn("dBm", reply)

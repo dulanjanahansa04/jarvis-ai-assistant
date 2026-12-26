@@ -12,7 +12,7 @@ import webbrowser
 
 from core import (brain, clock, health, language, memory, model,
                   actions, documents, kali, proposals, search,
-                  version, weather, wifi)
+                  version, weather, wifi, sim_tracker)
 
 SITES = {
     "google": "https://www.google.com",
@@ -823,6 +823,16 @@ def _is_proposal_followup(lower):
     if ("iwara unama" in cmd and "penwan" in cmd) or \
             ("allow kare" in cmd and "ai" in cmd):
         return True
+    # Screenshot 2026-12-27: "Proposal #3 mokada une?", "Eka
+    # danatamath karala thiyenne. Eth ai wada karanne naththe?",
+    # "Ko ithin mata kisima features ekak add una kiyala update
+    # ekak dunne nane?" - brain invented pending / vague excuses.
+    if re.search(r"proposal\s*#?\d+.*(mokada une|mokakda une|status)", cmd):
+        return True
+    if "danatamath karala" in cmd or "wada karanne naththe" in cmd:
+        return True
+    if "feature" in cmd and "update" in cmd and ("dunne na" in cmd or "nane" in cmd):
+        return True
     return False
 
 
@@ -860,6 +870,11 @@ def _proposal_status_reply(lang):
             " You asked %s ago." % elapsed)
     if status == "applied":
         commit = str(item.get("commit_sha", ""))[:7]
+        if "sim" in title.lower():
+            return pick(
+                "Proposal #%d (%s) apply වෙලා ඉවරයි ✅ commit %s. දැන් card එකක් නැහැ. Test කරන්න 'sim eka haraha phone eka hoyanna' කියන්න - ඇත්ත උත්තරේ SIM location මට ගන්න බැහැ කියන එකයි, බොරු tower එකක් නැහැ.%s" % (item.get("id"), title, commit, asked_text),
+                "Proposal #%d (%s) apply wela iwarai ✅ commit %s. Dan card ekak na, ayeth approve karanna one na. Test karanna 'sim eka haraha phone eka hoyanna' kiyanna - aththa uththare SIM location mata ganna ba kiyana ekai, boru tower ekak na.%s" % (item.get("id"), title, commit, asked_text),
+                "Proposal #%d (%s) is applied ✅ commit %s. No card now. Test with 'sim eka haraha phone eka hoyanna' - the honest answer is I cannot get SIM location, no fake tower.%s" % (item.get("id"), title, commit, asked_text))
         return pick(
             "Proposal #%d (%s) apply වෙලා ඉවරයි ✅ GitHub commit "
             "%s. දැන් approval card එකක් නැහැ, ආයෙත් approve "
@@ -1515,6 +1530,8 @@ def handle(command):
     if lower in {"date", "dinaya", "දිනය", "ada dinaya", "අද දිනය",
                  "ada kawadda"}:
         return _date_reply(lang)
+    if ("sim" in lower and ("phone" in lower or "hoyanna" in lower)) or "phone eka hoyanna" in lower:
+        return sim_tracker.locate_phone(lang)
     if lower.strip(".!?…") in {"wifi", "wifi status", "wi-fi",
                                 "wi-fi status"}:
         result = wifi.status()
