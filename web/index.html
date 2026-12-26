@@ -54,6 +54,9 @@
                   overflow-y:auto; }
   .proposal .row { display:flex; gap:8px; margin-top:10px; }
   .proposal .approve { flex:1; background:#1e9e57; font-weight:600; }
+  .kaliCard { background:#2a2113; border:2px solid #d49a1b; }
+  .kaliCard h3 { color:#ffd479; }
+  .kaliCard .files { color:#e8d9b0; }
   .proposal .reject { flex:1; background:#8c2f39; font-weight:600; }
   #tokenModal { display:none; position:fixed; inset:0; z-index:100;
                 background:rgba(4,10,20,.82); align-items:center;
@@ -212,6 +215,7 @@ async function send(message) {
   add('jarvis', reply);
   speakOut(reply);
   loadProposals();  // a feature request may have made a proposal card
+  loadKaliJobs();   // a Kali request may have made a job card
 }
 
 /* ---------- Self-update proposal cards (Dulanjan approves) ----------
@@ -248,7 +252,8 @@ async function loadProposals() {
   // Rebuild every time, in the fixed box directly above the
   // message input: a card buried in chat scroll (and never
   // re-shown) was invisible to Dulanjan (2026-12-26 screenshot).
-  proposalsBox.innerHTML = '';
+  proposalsBox.querySelectorAll('.proposal:not(.kaliCard)')
+    .forEach(el => el.remove());
   (data.proposals || [])
     .filter(p => p.status === 'pending')
     .forEach(showProposalCard);
@@ -311,6 +316,69 @@ function showProposalCard(p) {
     } catch (e) {
       add('jarvis', 'Server ekata connect wenna bari una. ' +
                     'Ayeth try karanna.');
+      approve.disabled = reject.disabled = false;
+      approve.textContent = '✅ Approve (allow karanna)';
+    }
+  };
+  approve.addEventListener('click', () => decide('approve'));
+  reject.addEventListener('click', () => decide('reject'));
+  row.appendChild(approve);
+  row.appendChild(reject);
+  div.appendChild(row);
+  proposalsBox.appendChild(div);
+}
+
+/* ---------- Kali job cards (Dulanjan approves before Kali runs) ----------
+   Same gate as proposals: JARVIS only creates a pending job for
+   the Kali computer in Sri Lanka; nothing runs until Approve. */
+async function loadKaliJobs() {
+  if (!token) return;
+  let data;
+  try {
+    const res = await proposalFetch('/api/kali/jobs');
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (e) { return; }
+  document.querySelectorAll('.kaliCard').forEach(el => el.remove());
+  (data.jobs || [])
+    .filter(j => j.status === 'pending_approval')
+    .forEach(showKaliCard);
+  if (proposalsBox.firstChild)
+    proposalsBox.scrollIntoView({ behavior: 'smooth', block: 'end' });
+}
+
+function showKaliCard(j) {
+  const div = document.createElement('div');
+  div.className = 'msg proposal kaliCard';
+  const title = document.createElement('h3');
+  title.textContent = '🐉 Kali job #' + j.id + ': ' + j.tool +
+    (j.target ? ' ' + j.target : '');
+  div.appendChild(title);
+  const note = document.createElement('p');
+  note.textContent = 'Mama thama mukuth run kale na. Lankawe Kali ' +
+    'computer eke meka run karanna Approve obanna, nathnam Reject obanna.';
+  div.appendChild(note);
+  const row = document.createElement('div');
+  row.className = 'row';
+  const approve = document.createElement('button');
+  approve.type = 'button';
+  approve.className = 'approve';
+  approve.textContent = '✅ Approve (allow karanna)';
+  const reject = document.createElement('button');
+  reject.type = 'button';
+  reject.className = 'reject';
+  reject.textContent = '❌ Reject (epa)';
+  const decide = async action => {
+    approve.disabled = reject.disabled = true;
+    approve.textContent = '⏳ Tikak inna...';
+    try {
+      const res = await proposalFetch(
+        '/api/kali/jobs/' + j.id + '/' + action, 'POST');
+      const data = await res.json().catch(() => ({}));
+      add('jarvis', data.reply || 'Podi prashnayak una.');
+      loadKaliJobs();
+    } catch (e) {
+      add('jarvis', 'Server ekata connect wenna bari una. Ayeth try karanna.');
       approve.disabled = reject.disabled = false;
       approve.textContent = '✅ Approve (allow karanna)';
     }
@@ -853,6 +921,7 @@ function listenCommand(Rec, lang) {
 
 add('jarvis', "Ayubowan! Mama JARVIS. 'udaw' kiyala type karanna, nathnam mic eka obala katha karanna.");
 loadProposals();  // pending approval cards from earlier sessions
+loadKaliJobs();   // pending Kali job cards too
 </script>
 </body>
 </html>

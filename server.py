@@ -24,7 +24,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from core import proposals
+from core import kali, proposals
 from core.engine import respond
 from core.stt import SpeechUnavailable, transcribe_bytes
 
@@ -36,6 +36,14 @@ _MAX_AUDIO = 2 * 1024 * 1024
 def _token():
     # Read at request time so tests/cloud settings always apply.
     return os.environ.get("JARVIS_TOKEN", "")
+
+
+def _kali_token():
+    # Separate agent token if set, so the Kali computer never
+    # needs Dulanjan's main chat token. Falls back to JARVIS_TOKEN
+    # for a simple first install. The agent token can ONLY poll
+    # for approved jobs and post results - it can never approve.
+    return os.environ.get("JARVIS_KALI_TOKEN", "").strip() or _token()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -58,6 +66,19 @@ class Handler(BaseHTTPRequestHandler):
         given = self.headers.get("Authorization", "")
         return hmac.compare_digest(given, "Bearer " + token)
 
+    def _agent_authorized(self):
+        token = _kali_token()
+        if not token:
+            return True  # localhost-only mode
+        given = self.headers.get("Authorization", "")
+        return hmac.compare_digest(given, "Bearer " + token)
+
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length", 0))
+        if length > _MAX_BODY:
+            raise ValueError("too large")
+        return json.loads(self.rfile.read(length) or b"{}")
+
     def do_GET(self):  # noqa: N802 - http.server naming
         path = self.path.split("?")[0]
         if path == "/api/proposals":
@@ -72,6 +93,17 @@ class Handler(BaseHTTPRequestHandler):
             items.sort(key=lambda p: (p["status"] != "pending",
                                       -(p["id"] or 0)))
             self._send_json(200, {"proposals": items})
+        elif path == "/api/kali/jobs":
+            # Kali approval cards (main token only, like proposals).
+            if not self._authorized():
+                self._send_json(401,
+                                {"error": "unauthorized - token one"})
+                return
+            items = [kali.public_view(j) for j in kali.all_jobs()]
+            items.sort(key=lambda j: (j["status"] != "pending_approval",
+                                      -(j["id"] or 0)))
+            self._send_json(200, {"jobs": items,
+                                  "agent": kali.agent_status()})
         elif path == "/health":
             self._send_json(200, {"status": "ok", "service": "jarvis"})
         elif path in {"/", "/index.html"}:
@@ -98,12 +130,40 @@ class Handler(BaseHTTPRequestHandler):
             len(parts) == 4 and parts[0] == "api"
             and parts[1] == "proposals" and parts[2].isdigit()
             and parts[3] in {"approve", "reject"})
+        is_kali_action = (
+            len(parts) == 5 and parts[0] == "api"
+            and parts[1] == "kali" and parts[2] == "jobs"
+            and parts[3].isdigit()
+            and parts[4] in {"approve", "reject"})
+        is_agent_action = path in {"/api/kali/agent/poll",
+                                   "/api/kali/agent/result"}
         if path not in {"/command", "/api/chat", "/api/transcribe"} \
-                and not is_proposal_action:
+                and not is_proposal_action and not is_kali_action \
+                and not is_agent_action:
             self._send_json(404, {"error": "not found"})
             return
-        if not self._authorized():
+        # Agent endpoints accept the (separate) Kali token; every
+        # approval/chat endpoint needs Dulanjan's main token, so a
+        # leaked agent token can never approve its own jobs.
+        authorized = (self._agent_authorized() if is_agent_action
+                      else self._authorized())
+        if not authorized:
             self._send_json(401, {"error": "unauthorized - token one"})
+            return
+        if is_agent_action:
+            self._kali_agent(path)
+            return
+        if is_kali_action:
+            job_id = int(parts[3])
+            if parts[4] == "approve":
+                reply = kali.approve_job(job_id)
+            else:
+                reply = kali.reject_job(job_id)
+            job = kali.get_job(job_id)
+            self._send_json(200, {
+                "reply": reply,
+                "job": kali.public_view(job) if job else None,
+            })
             return
         if is_proposal_action:
             proposal_id = int(parts[2])
@@ -133,6 +193,34 @@ class Handler(BaseHTTPRequestHandler):
                 400, {"error": 'send JSON like {"message": "welawa"}'})
             return
         self._send_json(200, {"reply": respond(message)})
+
+    def _kali_agent(self, path):
+        """Kali agent poll/result. Outbound-only from Sri Lanka:
+        the agent asks for approved work; nothing connects IN to
+        that computer, and pending jobs are never handed out."""
+        try:
+            data = self._read_json()
+        except (ValueError, json.JSONDecodeError):
+            self._send_json(400, {"error": "send JSON"})
+            return
+        if path.endswith("/poll"):
+            job = kali.poll_job(str(data.get("agent", "kali")))
+            self._send_json(200, {
+                "job": ({"id": job["id"], "tool": job["tool"],
+                         "target": job["target"]} if job else None)})
+            return
+        try:
+            job_id = int(data.get("job_id"))
+        except (TypeError, ValueError):
+            self._send_json(400, {"error": "job_id one"})
+            return
+        job = kali.submit_result(job_id, bool(data.get("ok")),
+                                 data.get("output", ""))
+        if job is None:
+            self._send_json(409, {
+                "error": "job eka running state eke na"})
+            return
+        self._send_json(200, {"job": kali.public_view(job)})
 
     def _transcribe(self):
         """POST /api/transcribe - raw audio bytes in, {"text"} out.

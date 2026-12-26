@@ -10,7 +10,7 @@ import socket
 import webbrowser
 
 from core import (brain, clock, health, language, memory, model,
-                  proposals, search, weather, wifi)
+                  kali, proposals, search, weather, wifi)
 
 SITES = {
     "google": "https://www.google.com",
@@ -36,6 +36,9 @@ HELP = {
   proposals බලන්න         - code proposals බලන්න
   proposal <අංකය> allow karanna - proposal එක approve කරන්න
   proposal <අංකය> epa     - proposal එක reject කරන්න
+  kali jobs බලන්න         - Kali agent එකයි jobs ටිකයි බලන්න
+  kali job <අංකය> allow karanna - Kali job එක approve කරන්න
+  kali job <අංකය> epa     - Kali job එක reject කරන්න
   සටහන <text>             - සටහනක් දාන්න
   සටහන්                    - සටහන් බලන්න
   මතක් කරන්න <text>       - reminder එකක් දාන්න
@@ -64,6 +67,9 @@ HELP = {
   proposals balanna        - code proposals balanna
   proposal <ankaya> allow karanna - proposal eka approve karanna
   proposal <ankaya> epa    - proposal eka reject karanna
+  kali jobs balanna        - Kali agent ekai jobs tikai balanna
+  kali job <ankaya> allow karanna - Kali job eka approve karanna
+  kali job <ankaya> epa    - Kali job eka reject karanna
   satahana <text>          - satahanak danna
   satahan                  - satahan balanna
   mathak karanna <text>    - reminder ekak danna
@@ -98,6 +104,9 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   proposals                - see code proposals awaiting approval
   proposal <number> allow karanna - approve a proposal
   proposal <number> epa    - reject a proposal
+  kali jobs                - Kali agent status and jobs
+  kali job <number> allow karanna - approve a Kali job
+  kali job <number> epa    - reject a Kali job
   status                   - check if internet is available
   diagnose                 - self-check and safe auto-repair
   model                    - which AI model is plugged in
@@ -1107,6 +1116,22 @@ def handle(command):
         r"\s*[:\-]?\s*(.+)$", text, re.IGNORECASE | re.DOTALL)
     if match:
         return _feature_request_reply(lang, match.group(1).strip())
+
+    # --- Kali agent jobs: approval card first, agent runs later ---
+    if cmd in {"kali", "kali jobs", "kali jobs balanna",
+               "kali status", "kali agent", "kali jobs බලන්න",
+               "show kali jobs"}:
+        return kali.status_text(lang)
+    match = re.match(
+        r"kali job\s+#?(\d+)(?:\s+eka)?\s+(?:allow karanna|"
+        r"allow|approve|approve karanna|hari|ow)$", cmd)
+    if match:
+        return kali.approve_job(int(match.group(1)), lang)
+    match = re.match(
+        r"kali job\s+#?(\d+)(?:\s+eka)?\s+(?:epa|reject|"
+        r"reject karanna|cancel karanna)$", cmd)
+    if match:
+        return kali.reject_job(int(match.group(1)), lang)
 
     # --- learned answers: what Dulanjan taught beats guessing ---
     learned = memory.find_learned(text)

@@ -377,6 +377,69 @@ karanna, approve karanna **ba** - ehema tool ekak na. E dewal
 Stage 3 eke, oyage approval eka ekka witharai enne. API eka
 wada nathnam kalin wage search/teach fallback eka wada karanawa.
 
+## 5g. Kali agent: Lankawe computer eken tools run karanna
+
+Kali Linux thiyenne Lankawe computer eke nisa, JARVIS cloud eke
+idala eka direct connect karanna ba - karanneth na. Wenuwata
+Lankawe computer eke podi agent ekak (`kali_agent.py`) run
+wenawa. Eya JARVIS server ekata **outbound** connect wela,
+Dulanjan approve karapu job ekak thiyenawada balanawa. Computer
+ekata athulata ena connection mukuth na, port mukuth open
+karanna one na.
+
+Widiya:
+1. Dulanjan JARVIS ta kiyanawa: "Kali eken google.com ping
+   karanna" wage.
+2. JARVIS approval card ekak hadanawa. **Thama mukuth run wela
+   na.**
+3. Dulanjan card eka balala Approve obanawa (nathnam "kali job
+   1 allow karanna" kiyanawa).
+4. Kali agent eka job eka aran run karala result eka JARVIS ta
+   ewanawa. "kali jobs balanna" kiuwama result eka pennanawa.
+
+Puluwan tools (allowlist eka witharai):
+- **ping** - host ekak online da balanna
+- **dns_lookup** - domain ekaka IP eka hoyanna
+- **whois** - domain wisthara balanna
+- **nmap_scan** - **gedara private network eka witharai**
+  (udaharanayak `192.168.1.0/24`). Public IP scan karanna ba -
+  server ekath agent ekath dekama eka block karanawa.
+- **system_info** - Kali computer eke OS/RAM/disk/uptime
+
+Shell command, exploit, password/brute-force tools **na** -
+JARVIS haraha ewa run karanna ba. Agent eka command run karanne
+shell ekak haraha newei, argument list widihata, timeout ekak
+ekka.
+
+### Lankawe computer eke install karana widiya (sahodaraya ta)
+
+1. Computer eke Kali open karala terminal ekak ganna.
+2. JARVIS code eka ganna:
+   `git clone https://github.com/dulanjanahansa04/jarvis-ai-assistant.git`
+   ita passe `cd jarvis-ai-assistant`
+3. Mulimma test karanna: `python3 kali_agent.py --test`
+   (system wisthara pennanawanam agent eka wada)
+4. Dulanjan dena token eka saha server link eka danna. Token eka
+   **chat eke yawanna epa, code eketh danna epa** - Dulanjan
+   private widihata dena eka terminal eke witharak type karanna:
+   `export JARVIS_URL=https://jarvis-ai-assistant-4pst.onrender.com`
+   `export JARVIS_KALI_TOKEN=<Dulanjan dena token eka>`
+5. Agent eka run karanna: `python3 kali_agent.py`
+   Terminal eka open karala thiyanna. Nawaththanna Ctrl+C.
+   Computer eka off kaloth agent ekath nawathinawa; ayeth on
+   karala me step eka ayeth karanna (token eka ayeth danna
+   wenawa, eka save wenne na - eka arakshawa).
+6. Dulanjan phone eken JARVIS ta "kali jobs balanna" kiuwama
+   "Kali agent eka online" kiyala pennanawanam hari.
+
+Token eka gana: wenama `JARVIS_KALI_TOKEN` ekak Render
+Environment eke set kaloth, agent ekata thiyenne e token eka
+witharai - eken job approve karanna ba, approve karapu job
+ganna saha result yawanna witharai puluwan. Set kale nathnam
+agent eka main `JARVIS_TOKEN` eka use karanawa (simple, eth
+wenama token eka arakshawa wadi).
+
+
 ## 6. Self-healing (bug awoth)
 
 - Bug ekak awoth JARVIS crash wenne na; error eka
@@ -403,7 +466,9 @@ core/model.py     model interface eka (plug karanna)
 core/models/      rwkv.py / gpt4all.py / api.py (Groq free/DeepSeek) / rule.py
 core/memory.py    permanent memory + katha history (Postgres/file)
 core/proposals.py self-update proposals (Dulanjan approve kaloth witharai apply)
-core/tools.py     Stage 1 tools (weather/search/time/memory/reminders/proposal)
+core/tools.py     Stage 1 tools (weather/search/time/memory/reminders/proposal/kali)
+core/kali.py      Kali job queue (Dulanjan approve kaloth witharai run)
+kali_agent.py     Lankawe Kali computer eke agent eka (outbound poll)
 core/weather.py   live weather (Open-Meteo + wttr.in fallback, keyless)
 core/search.py    internet search (keyless, JARVIS_SEARCH=off puluwan)
 core/clock.py     Dubai welawa (JARVIS_TZ, default Asia/Dubai)

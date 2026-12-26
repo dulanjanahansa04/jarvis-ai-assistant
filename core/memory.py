@@ -66,7 +66,10 @@ def _empty():
             "learned": [], "last_unknown": "", "last_learned": "",
             # Self-update proposals (core/proposals.py): pending ones
             # must survive restarts until Dulanjan approves/rejects.
-            "proposals": []}
+            "proposals": [],
+            # Kali agent jobs (core/kali.py): approval-gated queue
+            # for Dulanjan's Kali computer in Sri Lanka.
+            "kali_jobs": [], "kali_agent": {}}
 
 
 def _normalize(data):
@@ -82,7 +85,8 @@ def _normalize(data):
 def _is_empty(data):
     return not (data.get("facts") or data.get("notes")
                 or data.get("reminders") or data.get("learned")
-                or data.get("history") or data.get("proposals"))
+                or data.get("history") or data.get("proposals")
+                or data.get("kali_jobs"))
 
 
 def _load_file():

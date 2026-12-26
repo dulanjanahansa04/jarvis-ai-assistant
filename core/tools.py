@@ -23,7 +23,7 @@ still falls back to the existing search/teach routing.
 
 import json
 
-from core import clock, memory, weather
+from core import clock, kali, memory, weather
 from core.search import search as internet_search
 
 # Caps so a confused brain cannot stuff memory or queries.
@@ -127,6 +127,37 @@ TOOL_DEFINITIONS = [
                      "description": "The feature Dulanjan wants, "
                                     "in his words"}},
         ["feature"],
+    ),
+    _fn(
+        "request_kali_tool",
+        "Ask Dulanjan's Kali Linux computer in Sri Lanka to run "
+        "ONE allowlisted network/system tool: ping, dns_lookup, "
+        "whois, nmap_scan (his OWN private home network only, "
+        "e.g. 192.168.1.0/24), or system_info. This only creates "
+        "a PENDING job and shows him an approval card - NOTHING "
+        "runs until he approves, and the Kali computer must be "
+        "on with the agent running. Use when he asks to ping/"
+        "scan/check something from Kali or his home computer. "
+        "Never claim it ran; tell him to approve the card, then "
+        "ask 'kali jobs balanna' for the result. There is no "
+        "shell, exploit or password tool.",
+        {"tool": {"type": "string",
+                  "enum": ["ping", "dns_lookup", "whois",
+                           "nmap_scan", "system_info"],
+                  "description": "Which allowlisted Kali tool"},
+         "target": {"type": "string",
+                    "description": "Hostname, domain, or private "
+                                   "IP/network. Empty for "
+                                   "system_info."}},
+        ["tool", "target"],
+    ),
+    _fn(
+        "get_kali_status",
+        "Check whether Dulanjan's Kali agent is online and see "
+        "recent Kali jobs with their results. Use when he asks "
+        "about Kali status or a Kali job result.",
+        {},
+        [],
     ),
 ]
 
@@ -232,6 +263,36 @@ def _create_proposal(args, lang):
                     % proposal["id"]}
 
 
+def _request_kali_tool(args, lang):
+    tool = _clean(args.get("tool"), 40).lower()
+    target = _clean(args.get("target"), 253)
+    try:
+        job = kali.create_job(tool, target,
+                              request="brain tool request")
+    except kali.KaliError as exc:
+        return {"created": False, "error": str(exc),
+                "note": "Explain this refusal honestly; do not "
+                        "offer a workaround with another tool."}
+    return {"created": True, "job_id": job["id"],
+            "tool": job["tool"], "target": job["target"],
+            "status": job["status"], "ran": False,
+            "agent_online": kali.agent_status()["online"],
+            "summary": kali.summary_text(job, lang),
+            "note": "PENDING approval only. Nothing has run on "
+                    "Kali. Dulanjan must approve the card above "
+                    "the message box (or say 'kali job %d allow "
+                    "karanna'); the Kali computer/agent must be "
+                    "on. Result later via 'kali jobs balanna'."
+                    % job["id"]}
+
+
+def _get_kali_status(args, lang):
+    return {"agent": kali.agent_status(),
+            "jobs": [kali.public_view(j)
+                     for j in kali.all_jobs()[-5:]],
+            "status_text": kali.status_text(lang)}
+
+
 _HANDLERS = {
     "search_internet": _search_internet,
     "get_weather": _get_weather,
@@ -241,6 +302,8 @@ _HANDLERS = {
     "add_reminder": _add_reminder,
     "list_reminders": _list_reminders,
     "create_proposal": _create_proposal,
+    "request_kali_tool": _request_kali_tool,
+    "get_kali_status": _get_kali_status,
 }
 
 

@@ -29,7 +29,8 @@ os.environ.pop("JARVIS_API_KEY", None)
 # Tests never hit the real internet; search tests mock it.
 os.environ["JARVIS_SEARCH"] = "off"
 
-from core import (brain, clock, commands, health, language, memory,
+from core import (brain, clock, commands, health, kali, language,
+                  memory,
                   model, proposals, search, stt, tools, tts,
                   weather)  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
@@ -948,7 +949,9 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertIn('<div id="proposals"></div>', html)
         self.assertLess(html.index('id="proposals"'),
                         html.index('id="form"'))
-        self.assertIn("proposalsBox.innerHTML = ''", html)
+        # Cards rebuild every load (Kali cards kept separate).
+        self.assertIn("querySelectorAll('.proposal:not(.kaliCard)')",
+                      html)
         self.assertNotIn("shownProposals", html)
 
     def test_token_entry_is_in_page_modal_not_js_dialog(self):
@@ -1846,9 +1849,11 @@ class TestStage1Tools(unittest.TestCase):
             ["search_internet", "get_weather", "get_time",
              "remember_fact",
              "recall_facts", "add_reminder", "list_reminders",
-             "create_proposal"])
+             "create_proposal", "request_kali_tool",
+             "get_kali_status"])
         for name in ("publish_post", "send_message", "delete",
-                     "approve_proposal"):
+                     "approve_proposal", "approve_kali_job",
+                     "run_shell"):
             result = json.loads(tools.execute_tool(name, {}))
             self.assertIn("unknown tool", result["error"])
 
@@ -1873,6 +1878,147 @@ class TestStage1Tools(unittest.TestCase):
             reply = handle("mata aluth idea ekak gana kiyanna")
         self.assertIn("API ekata sambandha wenna bari una", reply)
         self.assertIn("therenne na", reply)
+
+
+class TestKaliAgentQueue(unittest.TestCase):
+    """Kali jobs: approval gate + allowlist + outbound agent."""
+
+    def setUp(self):
+        data = memory._load()
+        data["kali_jobs"] = []
+        data["kali_agent"] = {}
+        memory._save(data)
+
+    def test_pending_job_never_polled_until_approved(self):
+        job = kali.create_job("ping", "google.com")
+        self.assertEqual(job["status"], "pending_approval")
+        self.assertIsNone(kali.poll_job("test-kali"))
+        reply = handle("kali job %d allow karanna" % job["id"])
+        self.assertIn("approve kala", reply)
+        claimed = kali.poll_job("test-kali")
+        self.assertEqual(claimed["id"], job["id"])
+        self.assertEqual(claimed["status"], "running")
+        # Claimed once only: a second poll gets nothing.
+        self.assertIsNone(kali.poll_job("test-kali"))
+        done = kali.submit_result(job["id"], True, "64 bytes reply")
+        self.assertEqual(done["status"], "done")
+        self.assertIn("64 bytes", handle("kali jobs balanna"))
+
+    def test_rejected_job_never_runs(self):
+        job = kali.create_job("system_info", "")
+        self.assertIn("reject kala",
+                      handle("kali job %d epa" % job["id"]))
+        self.assertIsNone(kali.poll_job("test-kali"))
+
+    def test_allowlist_refuses_shell_exploit_and_public_nmap(self):
+        for tool, target in (
+                ("shell", "id"), ("hydra", "192.168.1.1"),
+                ("nmap_scan", "8.8.8.8"),
+                ("nmap_scan", "192.168.0.0/16"),
+                ("ping", "google.com; rm -rf /"),
+                ("ping", "$(reboot)"),
+                ("whois", "not a domain")):
+            with self.assertRaises(kali.KaliError, msg=(tool, target)):
+                kali.create_job(tool, target)
+        self.assertEqual(kali.all_jobs(), [])
+        job = kali.create_job("nmap_scan", "192.168.1.0/24")
+        self.assertEqual(job["target"], "192.168.1.0/24")
+
+    def test_brain_tool_creates_pending_only(self):
+        result = json.loads(tools.execute_tool(
+            "request_kali_tool",
+            {"tool": "ping", "target": "google.com"}))
+        self.assertTrue(result["created"])
+        self.assertEqual(result["status"], "pending_approval")
+        self.assertFalse(result["ran"])
+        refused = json.loads(tools.execute_tool(
+            "request_kali_tool",
+            {"tool": "nmap_scan", "target": "8.8.8.8"}))
+        self.assertFalse(refused["created"])
+
+    def test_agent_status_online_after_poll(self):
+        self.assertFalse(kali.agent_status()["online"])
+        self.assertIn("connect wela na", handle("kali jobs balanna"))
+        kali.poll_job("lanka-kali")
+        self.assertTrue(kali.agent_status()["online"])
+        self.assertIn("online", handle("kali jobs balanna"))
+
+    def test_agent_script_validates_and_runs_safely(self):
+        import kali_agent
+        self.assertIn("Hostname:", kali_agent.execute("system_info", ""))
+        for tool, target in (("shell", "id"),
+                             ("nmap_scan", "8.8.8.8"),
+                             ("ping", "a.com && reboot")):
+            with self.assertRaises(kali_agent.AgentError):
+                kali_agent.execute(tool, target)
+        # Ping goes through an argument list, never a shell.
+        fake = mock.Mock(stdout="ping output", returncode=0)
+        with mock.patch.object(kali_agent.shutil, "which",
+                               return_value="/bin/ping"), \
+                mock.patch.object(kali_agent.subprocess, "run",
+                                  return_value=fake) as run:
+            out = kali_agent.execute("ping", "google.com")
+        self.assertEqual(out, "ping output")
+        argv, kwargs = run.call_args
+        self.assertEqual(argv[0],
+                         ["/bin/ping", "-c", "4", "-W", "2",
+                          "google.com"])
+        self.assertFalse(kwargs["shell"])
+
+    def test_server_endpoints_and_agent_token_cannot_approve(self):
+        import server as server_module
+        os.environ["JARVIS_TOKEN"] = "main-token"
+        os.environ["JARVIS_KALI_TOKEN"] = "kali-token"
+        httpd = server_module.make_server("127.0.0.1", 0)
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever,
+                                  daemon=True)
+        thread.start()
+
+        def post(path, payload, token):
+            request = urllib.request.Request(
+                "http://127.0.0.1:%d%s" % (port, path),
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json",
+                         "Authorization": "Bearer " + token})
+            try:
+                with urllib.request.urlopen(request,
+                                            timeout=5) as resp:
+                    return resp.status, json.loads(
+                        resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                return exc.code, json.loads(exc.read().decode("utf-8"))
+
+        try:
+            job = kali.create_job("ping", "google.com")
+            # Agent token polls (gets nothing: not approved yet)...
+            status, data = post("/api/kali/agent/poll",
+                                {"agent": "test"}, "kali-token")
+            self.assertEqual((status, data["job"]), (200, None))
+            # ...but can NEVER approve its own job.
+            status, _ = post(
+                "/api/kali/jobs/%d/approve" % job["id"], {},
+                "kali-token")
+            self.assertEqual(status, 401)
+            self.assertEqual(kali.get_job(job["id"])["status"],
+                             "pending_approval")
+            # Main token approves; agent then claims + reports.
+            status, _ = post(
+                "/api/kali/jobs/%d/approve" % job["id"], {},
+                "main-token")
+            self.assertEqual(status, 200)
+            status, data = post("/api/kali/agent/poll",
+                                {"agent": "test"}, "kali-token")
+            self.assertEqual(data["job"]["id"], job["id"])
+            status, data = post(
+                "/api/kali/agent/result",
+                {"job_id": job["id"], "ok": True,
+                 "output": "reply ok"}, "kali-token")
+            self.assertEqual(data["job"]["status"], "done")
+        finally:
+            httpd.shutdown()
+            os.environ.pop("JARVIS_TOKEN", None)
+            os.environ.pop("JARVIS_KALI_TOKEN", None)
 
 
 if __name__ == "__main__":
