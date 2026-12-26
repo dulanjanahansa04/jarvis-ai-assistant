@@ -298,8 +298,11 @@ def _recall_facts(args, lang):
 
 def _add_reminder(args, lang):
     text = _clean(args.get("text"), _MAX_TEXT)
-    if not text:
-        return {"error": "empty reminder text"}
+    if not text or text.lower().strip(".!? ") in {
+            "heta", "ada", "tomorrow", "today", "reminder",
+            "mata", "ekak"}:
+        return {"error": "reminder has no subject; ask Dulanjan "
+                         "what to remind him about, do not save"}
     memory.add_reminder(text)
     return {"saved": True, "reminder": text,
             "total_reminders": len(memory.all_reminders())}

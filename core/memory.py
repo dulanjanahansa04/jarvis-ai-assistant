@@ -75,7 +75,10 @@ def _empty():
             "documents": [],
             # Stage 3 actions (core/actions.py): drafts Dulanjan
             # approves; JARVIS never publishes/sends itself.
-            "actions": []}
+            "actions": [],
+            # Explicit reply-language choice ("English walin
+            # kiyanna") and a reminder awaiting its subject.
+            "preferences": {}, "pending_reminder": ""}
 
 
 def _normalize(data):
@@ -94,7 +97,8 @@ def _is_empty(data):
                 or data.get("history") or data.get("proposals")
                 or data.get("kali_jobs")
                 or data.get("documents")
-                or data.get("actions"))
+                or data.get("actions")
+                or data.get("preferences"))
 
 
 def _load_file():
@@ -520,3 +524,30 @@ def clear_history():
     data["history"] = []
     _save(data)
     return count
+
+
+# --- preferences / pending reminder ---------------------------------------
+
+def get_preference(key, default=""):
+    return _load().get("preferences", {}).get(key, default)
+
+
+def set_preference(key, value):
+    data = _load()
+    data.setdefault("preferences", {})[key] = value
+    _save(data)
+
+
+def set_pending_reminder(context=""):
+    data = _load()
+    data["pending_reminder"] = (context or "").strip()[:200]
+    _save(data)
+
+
+def pending_reminder():
+    return _load().get("pending_reminder", "")
+
+
+def clear_pending_reminder():
+    if pending_reminder():
+        set_pending_reminder("")

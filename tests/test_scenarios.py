@@ -736,6 +736,108 @@ class TestInterfaceBugRound(_ScenarioBase):
         self.assertIsNone(kali.poll_job())
 
 
+class TestInterfaceBugRound2(_ScenarioBase):
+    """Exact phrases from the next interface-test round."""
+
+    def test_language_switch_sinhala_english_singlish(self):
+        self.run_conversation([
+            ("Sinhala walin kiyanna", ["සිංහලෙන්"], ["theruma"]),
+            ("welawa kiyada", ["දැන් වෙලාව", "ඩුබායි"], []),
+            ("English walin kiyanna", ["reply in English"],
+             ["theruma"]),
+            ("welawa kiyada", ["The time is", "Dubai"], []),
+            ("Singlish walin kiyanna", ["Singlish walin"], []),
+            ("welawa kiyada", ["Dan welawa", "Dubai"], []),
+            # A phrase to translate is not a language switch.
+            ("ayubowan english walin kiyanna", ["hello"], []),
+            ("welawa kiyada", ["Dan welawa"], []),
+        ])
+
+    def test_kamathima_kama_recall_variants(self):
+        self.run_conversation([
+            ("mage kamathima kama pizza mathaka thiyanna",
+             ["kamathima kama", "pizza"], []),
+            ("mage kamathima kama monawada", ["pizza"], []),
+            ("kamathima kama mokakda", ["pizza"], []),
+            ("mage kamathima kema mokakda", ["pizza"], []),
+            ("eka waradi, mage kamathima kama burger",
+             ["hadagaththa", "burger"], []),
+            ("mage kamathima kama mokakda", ["burger"],
+             ["pizza"]),
+        ])
+        # Stored under the real multi-word key, not kamathima=
+        # "kama burger".
+        self.assertEqual(memory.all_facts().get("kamathima kama"),
+                         "burger")
+        self.assertNotIn("kamathima", memory.all_facts())
+
+    def test_api_removed_memory_stays(self):
+        self.run_conversation([
+            ("API eka ain kaloth oyage memory eka nathi wenawada",
+             ["nathi wenne na", "permanent memory",
+              "mula idan patan ganna one na"], ["therenne na"]),
+            ("free API eka ain kaloth kalin katha mathaka "
+             "thiyenawada", ["nathi wenne na", "history"], []),
+        ])
+
+    def test_search_sri_lanka_relevance(self):
+        self.assertEqual(
+            search.clean_query("Sri Lanka gana hoyanna"),
+            "Sri Lanka")
+        self.assertEqual(
+            search.clean_query("Sri Lanka gana wisthara hoyanna"),
+            "Sri Lanka")
+        self.assertFalse(search.is_relevant(
+            "Sri Lanka", {"answer": "Paris is the capital "
+                                    "of France."}))
+        self.assertTrue(search.is_relevant(
+            "capital of Sri Lanka",
+            {"answer": "Sri Jayawardenepura Kotte is the "
+                       "capital of Sri Lanka."}))
+        # Irrelevant first hit is skipped, relevant one wins.
+        def fake_fetch(url):
+            if "duckduckgo" in url:
+                return {"RelatedTopics": [
+                    {"Text": "Paris is the capital of France.",
+                     "FirstURL": "https://example.com/paris"},
+                    {"Text": "Sri Lanka is an island country.",
+                     "FirstURL": "https://example.com/sri-lanka"},
+                ]}
+            return {}
+        with mock.patch.object(search, "_fetch_json",
+                               side_effect=fake_fetch):
+            # _ScenarioBase mocks search.search itself; call the
+            # DuckDuckGo layer directly for the relevance check.
+            result = search._duckduckgo("Sri Lanka")
+        self.assertIn("Sri Lanka is an island", result["answer"])
+        self.run_conversation([
+            ("Sri Lanka gana hoyanna", ["Mock answer"], []),
+        ])
+
+    def test_reminder_no_subject_asks_then_saves(self):
+        self.run_conversation([
+            ("mata reminder ekak danna",
+             ["mokakda mathak karanna one"], ["reminder eka damma"]),
+            ("heta gym yanna", ["reminder eka damma",
+                               "heta gym yanna"], []),
+            ("mata heta mathak karanna",
+             ["mokakda mathak karanna one", "heta"], []),
+            ("amma ta call karanna",
+             ["heta amma ta call karanna"], []),
+            ("reminders balanna", ["heta gym yanna",
+                                   "amma ta call"], []),
+        ])
+        self.assertEqual(len(memory.all_reminders()), 2)
+
+    def test_spelling_consistency_prompt(self):
+        prompt = commands.language.system_prompt("singlish")
+        self.assertIn("SPELLING RULE", prompt)
+        self.assertIn("wisthara (never visthara)", prompt)
+        self.assertIn("mathaka", prompt)
+        self.assertIn("MEMORY/API RULE", prompt)
+        self.assertIn("NOT erased", prompt)
+
+
 class TestScenarioCount(unittest.TestCase):
     def test_at_least_100_scenarios(self):
         total = sum(len(steps) for steps in CONVERSATIONS.values())

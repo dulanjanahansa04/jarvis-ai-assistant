@@ -42,6 +42,8 @@ _TRANSLATE = {
     "koheda": "where",
     "kawadda": "when",
     "ai": "why",
+    "salli": "currency",
+    "mudala": "currency",
 }
 # Question filler that only confuses title lookups. Singlish verbs /
 # pronouns must go too: "Dubai thiyenne koheda?" -> "Dubai" (keeping
@@ -54,6 +56,11 @@ _FILLER = {
     "thiyenne", "thiyenawa", "thiyenawada", "thiyanawa", "thiyana",
     "kohe", "koheda", "wala", "walin", "gena", "saha",
     "kiyada", "keeyada", "kohomada", "monawada", "mona",
+    # Command words are not part of the topic: "Sri Lanka gana
+    # hoyanna" must search "Sri Lanka", not "Sri Lanka hoyanna"
+    # (which returned irrelevant pages in the interface test).
+    "hoyanna", "hoyala", "search", "wisthara", "visthara",
+    "balanna", "karanna", "gana", "gena", "mata", "kiyanne",
 }
 
 
@@ -85,7 +92,8 @@ def _shorten(text):
 _QUESTION = {"what", "who", "where", "when", "why", "how", "which",
              "is", "are", "the", "a", "an", "of"}
 # "Sri Lanka aganuwara" -> "capital of Sri Lanka" (sources like that).
-_ATTRIBUTES = ("capital", "president", "prime minister")
+_ATTRIBUTES = ("capital", "president", "prime minister",
+               "currency")
 
 
 def clean_query(query):
@@ -106,6 +114,49 @@ def clean_query(query):
     return cleaned
 
 
+_RELEVANCE_STOP = {
+    "what", "who", "where", "when", "why", "how", "which", "the",
+    "a", "an", "of", "in", "is", "are", "about", "tell", "me",
+}
+
+
+def _tokens(text):
+    return [w for w in re.findall(r"[a-z0-9]+", (text or "").lower())
+            if len(w) > 2 and w not in _RELEVANCE_STOP]
+
+
+def is_relevant(query, result):
+    """True only if the result is actually about the query.
+
+    Interface-test bug: a search about Sri Lanka could surface an
+    unrelated first hit and JARVIS repeated it as the answer.
+    Proper-name tokens (capitalised in the query, e.g. both words
+    of "Sri Lanka") must all appear in the answer/title/link;
+    other queries need at least half their meaningful tokens.
+    """
+    if not result or not result.get("answer"):
+        return False
+    haystack = " ".join(str(result.get(k, "")) for k in
+                        ("answer", "title", "link")).lower()
+    haystack = re.sub(r"[^a-z0-9]+", " ", haystack)
+    proper = [w.lower() for w in re.findall(r"[A-Za-z][a-z]+", query or "")
+              if w[:1].isupper() and len(w) > 2]
+    # The first word of a sentence is capitalised too; only trust
+    # proper names when there are 2+ or the word is mid-query.
+    words = (query or "").split()
+    if len(proper) == 1 and words and words[0].lower() == proper[0]:
+        proper = []
+    if proper:
+        return all(re.search(r"\b%s\b" % re.escape(w), haystack)
+                   for w in proper)
+    tokens = _tokens(query)
+    if not tokens:
+        return True
+    hits = sum(1 for w in tokens
+               if re.search(r"\b%s\b" % re.escape(w), haystack))
+    return hits >= max(1, (len(tokens) + 1) // 2)
+
+
 def _duckduckgo(query):
     url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode({
         "q": query, "format": "json", "no_html": "1",
@@ -118,9 +169,12 @@ def _duckduckgo(query):
     if not answer:
         for topic in data.get("RelatedTopics") or []:
             if isinstance(topic, dict) and topic.get("Text"):
-                answer = topic["Text"].strip()
-                link = (topic.get("FirstURL") or "").strip()
-                break
+                candidate = {"answer": topic["Text"].strip(),
+                             "link": (topic.get("FirstURL") or "")}
+                if is_relevant(query, candidate):
+                    answer = candidate["answer"]
+                    link = candidate["link"]
+                    break
     if not answer:
         return None
     source = (data.get("AbstractSource") or "DuckDuckGo").strip()
@@ -143,14 +197,22 @@ def _wikipedia(query, wiki_lang):
         # No exact article: ask Wikipedia for the closest title.
         url = "https://%s.wikipedia.org/w/api.php?" % wiki_lang
         url += urllib.parse.urlencode({
-            "action": "opensearch", "search": title, "limit": "1",
+            "action": "opensearch", "search": title, "limit": "5",
             "format": "json"})
         found = _fetch_json(url)
         titles = found[1] if isinstance(found, list) and len(found) > 1 \
             else []
         if not titles:
             return None
-        data = _wiki_summary(titles[0], wiki_lang)
+        chosen = None
+        for candidate in titles:
+            if is_relevant(title, {"answer": candidate,
+                                   "title": candidate}):
+                chosen = candidate
+                break
+        if chosen is None:
+            return None  # closest titles are about something else
+        data = _wiki_summary(chosen, wiki_lang)
     extract = (data.get("extract") or "").strip()
     if not extract or data.get("type") == "disambiguation":
         return None
@@ -159,7 +221,7 @@ def _wikipedia(query, wiki_lang):
     desktop = urls.get("desktop") or {}
     link = desktop.get("page") or ""
     return {"answer": _shorten(extract), "source": "Wikipedia",
-            "link": link}
+            "link": link, "title": data.get("title", "")}
 
 
 def search(query, lang=None):
@@ -199,6 +261,7 @@ def search(query, lang=None):
             result = attempt()
         except Exception:
             result = None  # offline / timeout / bad reply: try next
-        if result and result.get("answer"):
+        if result and result.get("answer") and \
+                is_relevant(cleaned, result):
             return result
     return None

@@ -215,7 +215,29 @@ def _fact_lookup(key):
     cleaned = (key or "").strip().strip(".!?…").strip()
     cleaned = re.sub(r"\s+(?:eka|එක)$", "", cleaned,
                      flags=re.IGNORECASE).strip()
+    # Same fact, other words: "kamathima kema" / "favorite food"
+    # must find the fact saved as "kamathima kama".
+    _ALIASES = {
+        "kamathima kema": "kamathima kama",
+        "favorite food": "kamathima kama",
+        "favourite food": "kamathima kama",
+        "favorite colour": "kamathima paata",
+        "favorite color": "kamathima paata",
+        "kamathima pata": "kamathima paata",
+    }
+    display = cleaned
+    cleaned = _ALIASES.get(cleaned.lower(), cleaned)
     value = memory.recall(cleaned)
+    if value is not None and display.lower() != cleaned.lower():
+        return display, value
+    if value is None and " " in cleaned:
+        # Legacy parse bug: "mage kamathima kama pizza mathaka
+        # thiyanna" was saved as kamathima="kama pizza". Recover
+        # the real value instead of saying "danne na".
+        first, rest = cleaned.split(" ", 1)
+        legacy = memory.recall(first)
+        if legacy and legacy.lower().startswith(rest.lower() + " "):
+            return cleaned, legacy[len(rest) + 1:].strip()
     if value is None and cleaned.lower() in ("name", "nama"):
         value = memory.recall(
             "nama" if cleaned.lower() == "name" else "name")
@@ -1241,12 +1263,139 @@ def _followup_reply(lang, lower):
     return None
 
 
+def _language_switch_target(text, lower):
+    """Explicit reply-language switch, or None.
+
+    Interface-test bug: "Sinhala walin kiyanna" / "English walin
+    kiyanna" hit the translation table and answered "E wachanaye
+    theruma mama thama danne na." It is a language switch, not a
+    word to translate - unless a quoted/known phrase is present
+    ("ayubowan english walin kiyanna" stays a translation).
+    """
+    if "'" in text or '"' in text:
+        return None
+    if any(key in lower for key in _TRANSLATIONS
+           if key not in ("hello", "hi", "bye")):
+        return None
+    verb = any(w in lower for w in (
+        "kiyanna", "kiyannako", "katha karanna", "uththara denna",
+        "reply", "speak", "talk", "කියන්න", "කතා කරන්න"))
+    if "singlish" in lower and verb:
+        return language.SINGLISH
+    if ("sinhala walin" in lower or "sinhala script" in lower
+            or "සිංහලෙන්" in lower or "සිංහල වලින්" in lower) and verb:
+        return language.SINHALA
+    if ("english walin" in lower or "in english" in lower
+            or "speak english" in lower) and verb:
+        return language.ENGLISH
+    if lower.strip(".!? ") in ("sinhala walin", "සිංහලෙන්"):
+        return language.SINHALA
+    if lower.strip(".!? ") == "english walin":
+        return language.ENGLISH
+    if lower.strip(".!? ") == "singlish walin":
+        return language.SINGLISH
+    return None
+
+
+def _api_memory_reply(lang, lower):
+    """'API eka ain kaloth memory nathi wenawada?' - local truth."""
+    if "api" not in lower:
+        return None
+    if not any(w in lower for w in (
+            "ain", "remove", "nathuwa", "nathi", "without")):
+        return None
+    if not any(w in lower for w in (
+            "memory", "mathaka", "history", "katha", "igena")):
+        return None
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    return pick(
+        "නැහැ, memory එක නැති වෙන්නේ නැහැ. API එක කියන්නේ brain "
+        "එක විතරයි; ඔබේ facts, උගන්නපු දේවල්, notes, reminders "
+        "සහ අපේ කතා history එක JARVIS ගේම permanent memory එකේ "
+        "තියෙනවා. API එක අයින් කළොත් smart කතාව නවතිනවා, ඒත් "
+        "memory එක එහෙමම තියෙනවා, මුල ඉඳන් පටන් ගන්න ඕනේ නැහැ.",
+        "Na, memory eka nathi wenne na. API eka kiyanne brain "
+        "eka witharai; oyage facts, ugannapu dewal, notes, "
+        "reminders saha ape katha history eka JARVIS gema "
+        "permanent memory eke thiyenawa. API eka ain kaloth "
+        "smart kathawa nawathinawa, eth memory eka ehemama "
+        "thiyenawa, mula idan patan ganna one na.",
+        "No, the memory is not erased. The API is only the "
+        "brain; your facts, taught answers, notes, reminders "
+        "and our conversation history live in JARVIS's own "
+        "permanent memory. Removing the API stops the smart "
+        "conversation, but the memory stays - no starting over.")
+
+
+_REMINDER_TIME_ONLY = {
+    "heta", "ada", "dan", "tomorrow", "today", "later", "passe",
+    "udeta", "hawasa", "rata", "reminder", "ekak", "mata",
+}
+
+
+def _reminder_ask_reply(lang, context=""):
+    """Reminder asked with no subject: ask, don't save empty."""
+    memory.set_pending_reminder(context)
+    memory.set_preference("awaiting_reminder", "1")
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    when = (" (%s)" % context) if context else ""
+    return pick(
+        "හරි, මොකක්ද මතක් කරන්න ඕනේ%s? කියන්න, මම reminder එක "
+        "දාන්නම්." % when,
+        "Hari, mokakda mathak karanna one%s? Kiyanna, mama "
+        "reminder eka dannam." % when,
+        "Okay - what should I remind you about%s? Tell me and "
+        "I'll save the reminder." % when)
+
+
 def handle(command):
     """Run one command and return JARVIS's reply. Returns 'EXIT' to quit."""
     text = (command or "").strip()
     lower = text.lower()
     lang = language.detect(text)
+    # Explicit switch wins and sticks: "English walin kiyanna"
+    # means reply in English from now, until he switches back.
+    switch = _language_switch_target(text, lower)
+    if switch:
+        memory.set_preference("language", switch)
+        if switch == language.SINHALA:
+            return ("හරි, දැන් ඉඳන් මම සිංහලෙන් උත්තර දෙන්නම්. "
+                    "ආයෙත් මාරු කරන්න ඕනේ නම් 'Singlish walin "
+                    "kiyanna' කියන්න.")
+        if switch == language.ENGLISH:
+            return ("Okay, I'll reply in English from now. "
+                    "Say 'Singlish walin kiyanna' to switch back.")
+        return ("Hari, dan idan mama Singlish walin uththara "
+                "dennam. Wena bashawak one nam 'English walin "
+                "kiyanna' hari 'Sinhala walin kiyanna' hari "
+                "kiyanna.")
+    preferred = memory.get_preference("language", "")
+    if preferred in (language.SINHALA, language.SINGLISH,
+                     language.ENGLISH):
+        lang = preferred
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    reply = _api_memory_reply(lang, lower)
+    if reply:
+        return reply
+    # A reminder was asked with no subject; this message is it.
+    pending = memory.pending_reminder()
+    if pending is not None and memory.get_preference(
+            "awaiting_reminder", ""):
+        memory.set_preference("awaiting_reminder", "")
+        memory.clear_pending_reminder()
+        if text and not _looks_like_question(text) and lower not in {
+                "udaw", "help", "welawa", "welawa kiyada", "status",
+                "reminders", "reminders balanna", "epa", "cancel"}:
+            subject = (pending + " " + text).strip() \
+                if pending else text
+            memory.add_reminder(subject)
+            return pick(
+                "හරි, reminder එක දැම්මා: %s. 'reminders' කියලා "
+                "බලන්න." % subject,
+                "Hari, reminder eka damma: %s. 'reminders' kiyala "
+                "balanna." % subject,
+                "Reminder saved: %s. Type 'reminders' to see "
+                "them." % subject)
 
     if not text or not re.search(r"[\w\u0d80-\u0dff]", text):
         return pick("ඔව්? 'උදව්' කියලා type කරන්න.",
@@ -1322,11 +1471,41 @@ def handle(command):
     # Fact correction: "eka waradi, mage kamathima kama burger"
     # updates the FACT, not whatever question was last unknown.
     match = re.match(
-        r"(?:eka\s+)?waradi\s*[,\-]?\s*mage\s+(.+?)\s+(.+)$",
+        r"(?:eka\s+)?waradi\s*[,\-]?\s*mage\s+"
+        r"(kamathima (?:kama|kema|paata|bima)|gym time|"
+        r"phone number|upan dinaya|wada karana thana)\s+(.+)$",
         text, re.IGNORECASE)
+    if not match:
+        # Existing fact key wins: "mage kamathima kama burger"
+        # updates that fact, not kamathima="kama burger".
+        for fact_key in sorted(memory.all_facts(), key=len,
+                               reverse=True):
+            match = re.match(
+                r"(?:eka\s+)?waradi\s*[,\-]?\s*mage\s+"
+                + re.escape(fact_key) + r"\s+(.+)$",
+                text, re.IGNORECASE)
+            if match:
+                match = (fact_key, match.group(1))
+                break
+        else:
+            match = None
+    if match and isinstance(match, tuple):
+        key, value = match
+        if key.lower() == "kamathima kema":
+            key = "kamathima kama"
+        memory.remember(key, value)
+        return pick("හරි, හදාගත්තා. ඔබේ %s %s." % (key, value),
+                    "Hari, hadagaththa. Oyage %s %s." % (key, value),
+                    "Fixed. Your %s is %s." % (key.lower(), value))
+    if not match:
+        match = re.match(
+            r"(?:eka\s+)?waradi\s*[,\-]?\s*mage\s+(.+?)\s+(.+)$",
+            text, re.IGNORECASE)
     if match:
         key = re.sub(r"\s+eka$", "", match.group(1).strip(),
                      flags=re.IGNORECASE)
+        if key.lower() == "kamathima kema":
+            key = "kamathima kama"
         value = match.group(2).strip()
         memory.remember(key, value)
         return pick("හරි, හදාගත්තා. ඔබේ %s %s." % (key, value),
@@ -1632,12 +1811,22 @@ def handle(command):
             r"mage (.+? thana) (.+?) mathaka thiyanna$",
             text, re.IGNORECASE)
     if not match:
+        # Known multi-word keys: "mage kamathima kama pizza ..."
+        # is key "kamathima kama", value "pizza" - the generic
+        # one-word parse saved kamathima="kama pizza".
+        match = re.match(
+            r"mage (kamathima (?:kama|kema|paata|bima)|gym time|"
+            r"phone number|upan dinaya|wada karana thana) "
+            r"(.+?) mathaka thiyanna$", text, re.IGNORECASE)
+    if not match:
         match = re.match(r"mage (.+?) (.+?) mathaka thiyanna$", text,
                          re.IGNORECASE)
     if not match:
         match = re.match(r"මගේ (.+?) (.+?) මතක තියන්න$", text)
     if match:
         key, value = match.group(1).strip(), match.group(2).strip()
+        if key.lower() == "kamathima kema":
+            key = "kamathima kama"
         memory.remember(key, value)
         return pick(
             "හරි. ඔබේ %s %s කියලා මම මතක තියාගත්තා." % (key, value),
@@ -1655,10 +1844,21 @@ def handle(command):
     if not match:
         match = re.match(
             r"mage (.+?) (?:mokakda|mokadda|kawadda|kawada|"
-            r"kiyada|keeyada)\??$", text, re.IGNORECASE)
+            r"kiyada|keeyada|monawada|monada)\??$",
+            text, re.IGNORECASE)
+    if not match:
+        # Bare known fact, no "mage": "kamathima kama mokakda"
+        match = re.match(
+            r"(kamathima (?:kama|kema|paata)(?: eka)?) "
+            r"(?:mokakda|mokadda|monawada|monada)\??$",
+            text, re.IGNORECASE)
     if not match:
         match = re.match(
             r"මගේ (.+?) (?:මොකක්ද|කවද්ද|කීයද)\??$", text)
+    if match and match.group(1).strip().lower() in {
+            "satahan", "notes", "reminders", "documents",
+            "actions", "proposals", "facts"}:
+        match = None  # list question, handled below
     if match:
         key, value = _fact_lookup(match.group(1))
         if value is None:
@@ -1721,13 +1921,30 @@ def handle(command):
         return "\n".join("%d. %s" % (i, n) for i, n in enumerate(notes, 1))
 
     # --- reminders ---
+    if lower.strip(".!? ") in {
+            "mata reminder ekak danna", "reminder ekak danna",
+            "reminder ekak hadanna", "mata reminder ekak hadanna",
+            "mathak karanna", "mata mathak karanna",
+            "mathak karannako", "mata mathak karannako",
+            "remind me", "add a reminder", "set a reminder",
+            "මතක් කරන්න", "reminder එකක් දාන්න"}:
+        return _reminder_ask_reply(lang)
+    match = re.match(
+        r"(?:mata\s+)?(heta|ada|tomorrow|today)\s+"
+        r"(?:mathak karanna|reminder ekak danna|remind me)$",
+        lower)
+    if match:
+        return _reminder_ask_reply(lang, match.group(1))
     match = re.match(
         r"(?:remind me(?: to)?|mathak karanna|mathak karannako|"
         r"mata mathak karannako|mata mathak karanna|මතක් කරන්න)"
         r"\s*[:\-]?\s+(.+)$",
         text, re.IGNORECASE | re.DOTALL)
     if match:
-        memory.add_reminder(match.group(1))
+        subject = match.group(1).strip()
+        if subject.lower().strip(".!? ") in _REMINDER_TIME_ONLY:
+            return _reminder_ask_reply(lang, subject)
+        memory.add_reminder(subject)
         return pick("හරි, reminder එක දැම්මා. 'reminders' කියලා බලන්න.",
                     "Hari, reminder eka damma. 'reminders' kiyala balanna.",
                     "Reminder saved. Type 'reminders' to see them.")
@@ -1831,6 +2048,28 @@ def handle(command):
             % query,
             "I couldn't find '%s' on the internet. If you know, "
             "teach me: 'answer: <answer>'." % query)
+
+    match = re.match(
+        r"(.+?)\s+(?:gana\s+)?(?:hoyanna|search karanna|"
+        r"hoyala balanna)$", text, re.IGNORECASE | re.DOTALL)
+    if match and match.group(1).strip().lower() not in {
+            "mata", "eka", "meka"}:
+        query = match.group(1).strip()
+        if not search.enabled():
+            return pick(
+                "Internet search එක off කරලා තියෙන්නේ "
+                "(JARVIS_SEARCH=off).",
+                "Internet search eka off karala thiyenne "
+                "(JARVIS_SEARCH=off).",
+                "Internet search is turned off (JARVIS_SEARCH=off).")
+        found = _search_reply(lang, query)
+        if found:
+            return found
+        memory.set_last_unknown(query)
+        return pick(
+            "'%s' ගැන internet එකෙන් හොයාගන්න බැරි වුණා." % query,
+            "'%s' gana internet eken hoyaganna bari una." % query,
+            "I couldn't find '%s' on the internet." % query)
 
     # --- live weather: own keyless source, not generic search ---
     # Generic search has no live weather, so "Dubai wala ada
