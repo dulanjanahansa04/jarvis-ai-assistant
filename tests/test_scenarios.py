@@ -17,6 +17,7 @@ import os
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -1130,6 +1131,75 @@ class TestInterfaceBugRound3(_ScenarioBase):
                        "janadhipathi", "aganuwara",
                        "never $...$ markup"):
             self.assertIn(needle, prompt)
+
+
+class TestInterfaceBugRound4(_ScenarioBase):
+    """Caption contradiction, emotion, recall dump (2026-12-27)."""
+
+    def test_caption_action_created_then_api_error(self):
+        os.environ.update({
+            "JARVIS_MODEL": "api", "JARVIS_API_KEY": "fake-key",
+            "JARVIS_API_BASE":
+                "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "JARVIS_API_MODEL": "gemini-3.5-flash-lite"})
+        model._cache.clear()
+        calls = []
+
+        class Resp:
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def read(self):
+                return json.dumps({"choices": [{"message": {
+                    "role": "assistant", "content": None,
+                    "tool_calls": [{
+                        "id": "c1", "type": "function",
+                        "function": {
+                            "name": "draft_action",
+                            "arguments": json.dumps({
+                                "kind": "facebook_post",
+                                "title": "Caption",
+                                "content": "Hitha touch karana caption ekak",
+                                "target": "Mythical Heart"})}}]}}]}
+                    ).encode()
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(1)
+            if len(calls) == 1:
+                return Resp()
+            raise urllib.error.HTTPError(
+                request.full_url, 500, "err", None, None)
+
+        with mock.patch("core.models.api.urllib.request.urlopen",
+                        side_effect=fake_urlopen):
+            reply = respond("caption ekak hadanna")
+        self.assertIn("Action #1", reply)
+        self.assertIn("caption", reply.lower())
+        self.assertNotIn("API eken error", reply)
+        self.assertNotIn("offline widihata", reply)
+        self.assertEqual(len(actions.all_actions()), 1)
+
+    def test_emotion_exact_phrases(self):
+        self.run_conversation([
+            ("mama sathutui", ["matath sathutui"], ["therenne na"]),
+            ("mata sathutui", ["sathutui"], ["therenne na"]),
+            ("mama dukai", ["mama innawa"], ["therenne na"]),
+            ("mata mahansi", ["rest"], ["therenne na"]),
+        ])
+
+    def test_recall_is_compact_not_dump(self):
+        for i in range(8):
+            memory.add_history("topic number %d gana katha kala" % i,
+                               "hari")
+        reply = respond("kalin monada kare")
+        self.assertIn("mathakai", reply)
+        self.assertIn("topic number 7", reply)
+        self.assertNotIn("topic number 0", reply)
+        self.assertNotIn("topic number 4", reply)
+        self.assertNotIn("Sampurnayenma balanna", reply)
+        self.assertLessEqual(len(reply.splitlines()), 5)
+        self.assertLess(len(reply), 500)
 
 
 class TestScenarioCount(unittest.TestCase):

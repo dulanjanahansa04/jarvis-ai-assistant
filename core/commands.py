@@ -727,10 +727,10 @@ def _history_recall_reply(lang):
             continue
         seen.add(lower)
         topics.append(turn)
-        if len(topics) >= 5:
+        if len(topics) >= 3:
             break
     topics.reverse()
-    items = proposals.all_proposals()[-3:]
+    items = proposals.all_proposals()[-1:]
     facts = data.get("facts", {})
     if not topics and not items and not facts:
         return pick(
@@ -745,7 +745,7 @@ def _history_recall_reply(lang):
                   "Yes, I remember. We talked about / did these:")]
     for turn in topics:
         when = str(turn.get("at", ""))[:16].replace("T", " ")
-        lines.append("- %s %s" % (when, _short(turn.get("user", ""))))
+        lines.append("- %s %s" % (when, _short(turn.get("user", ""), 70)))
     if items:
         lines.append(pick("Code proposals:",
                           "Code proposals:", "Code proposals:"))
@@ -757,21 +757,11 @@ def _history_recall_reply(lang):
     if facts:
         lines.append(pick(
             "මතක තියාගත් දේවල්: %s" % ", ".join(
-                "%s=%s" % kv for kv in list(facts.items())[:5]),
+                "%s=%s" % kv for kv in list(facts.items())[:3]),
             "Mathaka thiyagath dewal: %s" % ", ".join(
-                "%s=%s" % kv for kv in list(facts.items())[:5]),
+                "%s=%s" % kv for kv in list(facts.items())[:3]),
             "Remembered: %s" % ", ".join(
-                "%s=%s" % kv for kv in list(facts.items())[:5])))
-    lines.append(pick(
-        "සම්පූර්ණයෙන්ම බලන්න 'history බලන්න' කියන්න. කලින් එක "
-        "ඉදිරියට කරන්න 'kalin karapu eka nawatha patanganna' "
-        "කියන්න.",
-        "Sampurnayenma balanna 'history balanna' kiyanna. Kalin "
-        "eka idiriyata karanna 'kalin karapu eka nawatha "
-        "patanganna' kiyanna.",
-        "Say 'history' for the full conversation, or 'kalin "
-        "karapu eka nawatha patanganna' to continue the last "
-        "thing."))
+                "%s=%s" % kv for kv in list(facts.items())[:3])))
     return "\n".join(lines)
 
 

@@ -57,6 +57,13 @@ _LOVE = ("mata adarei", "mama oyata adarei", "i love you", "adarei",
 _JOKE = ("joke ekak", "tell me a joke", "හිනා යන්න", "joke",
          "විහිළුවක්")
 _STORY = ("kathawak kiyanna", "kathawak", "tell me a story", "කතාවක්")
+_HAPPY = ("mama sathutui", "mata sathutui", "mama sathutin",
+          "harima sathutui", "i am happy", "i'm happy",
+          "මම සතුටුයි", "මට සතුටුයි")
+_SAD = ("mama dukai", "mata dukai", "mama dukin", "i am sad",
+        "i'm sad", "මම දුකයි", "මට දුකයි")
+_TIRED = ("mata mahansi", "mama mahansi", "harima mahansi",
+          "i am tired", "i'm tired", "මට මහන්සි")
 _NAME_ASK = ("mage nama mokakda", "mage nama mokadda", "what is my name",
              "මගේ නම මොකක්ද")
 
@@ -147,6 +154,33 @@ def reply(text, lang=None):
             "karala denne?" % suffix,
             "Glad to hear that%s. What can I do for you today?" % suffix,
         )
+    if any(p in lower for p in _HAPPY):
+        return language.pick(
+            lang,
+            "ඒක අහන්න මටත් සතුටුයි%s! 😊 මොකක්ද සතුටට හේතුව?"
+            % suffix,
+            "Eka ahanna matath sathutui%s! 😊 Mokakda sathuta "
+            "hethuwa?" % suffix,
+            "That makes me happy too%s! 😊 What's the good news?"
+            % suffix)
+    if any(p in lower for p in _SAD):
+        return language.pick(
+            lang,
+            "අයියෝ%s, මම ඉන්නවා ඔබ එක්ක. මොකද වුණේ? කියන්න, "
+            "අහගෙන ඉන්නම්." % suffix,
+            "Aiyo%s, mama innawa oya ekka. Mokada une? Kiyanna, "
+            "ahagena innam." % suffix,
+            "I'm here with you%s. What happened? Tell me, "
+            "I'm listening." % suffix)
+    if any(p in lower for p in _TIRED):
+        return language.pick(
+            lang,
+            "ටිකක් විවේක ගන්න%s. වතුර ටිකක් බීලා, පුළුවන් නම් "
+            "ටික වෙලාවක් ඇස් පියාගන්න." % suffix,
+            "Tikak rest ekak ganna%s. Wathura tikak bila, "
+            "puluwan nam tika welawak as piyaganna." % suffix,
+            "Take a little rest%s. Drink some water and close "
+            "your eyes for a bit if you can." % suffix)
     if any(p in lower for p in _BYE):
         # Bare "bye" is Dulanjan's Singlish shorthand (same as
         # bare "status"); a full English farewell stays English.

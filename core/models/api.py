@@ -45,7 +45,7 @@ import urllib.request
 
 from core import memory, tools
 from core.language import clean_reply, system_prompt
-from core.models.base import ModelAdapter, unavailable
+from core.models.base import ModelAdapter, ModelUnavailable, unavailable
 
 TIMEOUT_SECONDS = 15
 MAX_TOOL_ROUNDS = 3
@@ -136,13 +136,25 @@ class ApiModel(ModelAdapter):
         back to search / teach exactly as before.
         """
         messages = build_messages(text, lang)
+        completed = []  # real side effects already done this turn
         for _round in range(MAX_TOOL_ROUNDS):
-            message = self._completion(
-                messages, max_tokens=500, lang=lang,
-                reasoning="minimal", use_tools=True)
+            try:
+                message = self._completion(
+                    messages, max_tokens=500, lang=lang,
+                    reasoning="minimal", use_tools=True)
+            except ModelUnavailable:
+                # Caption bug: draft_action already created the
+                # action, then the follow-up API call errored and
+                # Dulanjan was told "API error / offline" while
+                # the card sat there - a contradiction. What was
+                # really done wins over the error note.
+                if completed:
+                    return "\n".join(completed)
+                raise
             tool_calls = message.get("tool_calls") or []
             if not tool_calls:
-                return self._content_or_unavailable(message, lang)
+                return self._final_or_completed(
+                    message, lang, completed)
             # Keep the assistant tool-call message exactly as the
             # provider sent it (Gemini may attach extra fields
             # it expects back), then one tool result per call.
@@ -152,16 +164,65 @@ class ApiModel(ModelAdapter):
                 result = tools.execute_tool(
                     function.get("name", ""),
                     function.get("arguments", ""), lang)
+                summary = self._completed_summary(result, lang)
+                if summary:
+                    completed.append(summary)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call.get("id", ""),
                     "name": function.get("name", ""),
                     "content": result,
                 })
-        message = self._completion(
-            messages, max_tokens=500, lang=lang,
-            reasoning="minimal", use_tools=False)
-        return self._content_or_unavailable(message, lang)
+        try:
+            message = self._completion(
+                messages, max_tokens=500, lang=lang,
+                reasoning="minimal", use_tools=False)
+        except ModelUnavailable:
+            if completed:
+                return "\n".join(completed)
+            raise
+        return self._final_or_completed(message, lang, completed)
+
+    @staticmethod
+    def _completed_summary(result, lang):
+        """User-facing summary if a tool really changed something."""
+        try:
+            data = json.loads(result)
+        except (TypeError, ValueError):
+            return ""
+        if not isinstance(data, dict) or data.get("error"):
+            return ""
+        if data.get("summary") and (data.get("created")
+                                    or data.get("appended")):
+            return clean_reply(str(data["summary"]), lang)
+        if data.get("created") and data.get("document_id"):
+            return "Document #%d haduwa: %s. Download card eka " \
+                   "chat ekata yatin thiyenawa." % (
+                       data["document_id"], data.get("title", ""))
+        if data.get("appended"):
+            return "Document #%d ekata add kala." % data["document_id"]
+        if data.get("remembered"):
+            return "Hari, mathaka thiyagaththa: %s = %s." % (
+                data.get("key", ""), data.get("value", ""))
+        if data.get("reminder_added") or data.get("added_reminder"):
+            return "Hari, reminder eka damma."
+        return ""
+
+    @classmethod
+    def _final_or_completed(cls, message, lang, completed):
+        try:
+            reply = cls._content_or_unavailable(message, lang)
+        except ModelUnavailable:
+            if completed:
+                return "\n".join(completed)
+            raise
+        # Brain claiming an API failure after a tool succeeded
+        # is the same contradiction - trust the real result.
+        if completed and re.search(
+                r"API (eken|error)|offline widihata|bari una|"
+                r"hadanna bari|create karanna bari", reply, re.I):
+            return "\n".join(completed)
+        return reply
 
     @staticmethod
     def _content_or_unavailable(message, lang, clean=True):
