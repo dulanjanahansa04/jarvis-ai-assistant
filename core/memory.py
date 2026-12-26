@@ -414,9 +414,121 @@ def _legacy_value_matches(canonical, value):
     return first not in excluded
 
 
+# The old value may not be in facts at all: live 2026-12-26 the
+# brain answered "mathaka thiyanna mage kamathima kama kottu"
+# in chat, so "kottu" survived only in learned/history/notes
+# while facts stayed empty and recall said "danne na". Recover
+# the value from those stores (newest mention wins) and promote
+# it to a real fact. A forget() tombstone stops recovery from
+# resurrecting a fact Dulanjan asked to forget; remember()
+# clears the tombstone.
+_FACT_LABEL_PATTERNS = {
+    "kamathima kama": (
+        r"(?:kamathima\s+(?:kama|kema)|"
+        r"favou?rite\s+(?:food|kama|kema)|කැමතිම\s+කෑම)"),
+    "kamathima paata": (
+        r"(?:kamathima\s+(?:paata|pata)|"
+        r"favou?rite\s+(?:colou?r|paata|pata)|කැමතිම\s+පාට)"),
+}
+
+_RECOVER_REJECT_FIRST = {
+    "mokakda", "mokadda", "monawada", "monada", "kiyada",
+    "kawadda", "kohomada", "danne", "therenne", "na", "naha",
+    "epa", "waradi", "eka", "eke", "ekak", "what", "is",
+}
+
+
+def _clean_recovered_value(raw):
+    """Value after a fact label, or None if it is not a value.
+
+    "kottu." / "chicken kottu mathaka thiyanna" -> the food;
+    "mokakda?" (the question itself) / "danne na" -> None.
+    """
+    value = re.split(r"[.!?;\n]", (raw or "").strip())[0]
+    value = value.split(",")[0].strip(" \t:=\"'“”")
+    value = re.sub(r"^(?:eka|එක|is|kiyanne|kiyana eka)\s+",
+                   "", value, flags=re.IGNORECASE)
+    # "... kiyala mama mathaka thiyagaththa" is confirmation
+    # wording after the value, not part of it.
+    value = re.split(r"\s+kiyala\b", value,
+                     flags=re.IGNORECASE)[0]
+    value = re.sub(
+        r"\s+(?:mathaka\s+)?(?:thiyanna|thiyaganna|"
+        r"thiyagaththa|thiyagena\s+innawa|please)\s*$",
+        "", value, flags=re.IGNORECASE).strip()
+    value = re.sub(r"\s+(?:eka|එක)$", "", value,
+                   flags=re.IGNORECASE).strip()
+    words = value.split()
+    if not words or len(words) > 6 or len(value) > 60:
+        return None
+    if words[0].lower().strip(".,") in _RECOVER_REJECT_FIRST:
+        return None
+    if words[-1].lower() in ("nemei", "not", "na", "naha"):
+        return None  # "kottu nemei" says what it is NOT
+    if "danne na" in value.lower():
+        return None
+    return value
+
+
+def _extract_fact_value(canonical, text):
+    """'oyage kamathima kama kottu' -> 'kottu', else None."""
+    pattern = _FACT_LABEL_PATTERNS.get(canonical)
+    if not pattern or not text:
+        return None
+    for match in re.finditer(pattern, text, re.IGNORECASE):
+        value = _clean_recovered_value(text[match.end():])
+        if value:
+            return value
+    return None
+
+
+def _recover_fact(data, canonical):
+    """Newest value for `canonical` in learned/notes/history."""
+    if canonical not in _FACT_LABEL_PATTERNS:
+        return None
+    forgotten = data.get("preferences", {}).get(
+        "forgotten_facts", [])
+    if canonical in forgotten:
+        return None
+    for item in reversed(data.get("learned", [])):
+        if not isinstance(item, dict):
+            continue
+        value = _extract_fact_value(canonical, item.get("a", ""))
+        if value:
+            return value
+        value = _extract_fact_value(canonical, item.get("q", ""))
+        if value:
+            return value
+        # Taught as a question, answered with the bare value:
+        # q="mage kamathima kama mokakda", a="kottu".
+        if re.search(_FACT_LABEL_PATTERNS[canonical],
+                     item.get("q", ""), re.IGNORECASE):
+            value = _clean_recovered_value(item.get("a", ""))
+            if value:
+                return value
+    for note in reversed(data.get("notes", [])):
+        value = _extract_fact_value(canonical, str(note))
+        if value:
+            return value
+    for turn in reversed(data.get("history", [])):
+        if not isinstance(turn, dict):
+            continue
+        for side in ("jarvis", "user"):
+            value = _extract_fact_value(
+                canonical, turn.get(side, ""))
+            if value:
+                return value
+    return None
+
+
 def remember(key, value):
     data = _load()
     canonical = _canonical_fact_key(key)
+    forgotten = data.get("preferences", {}).get(
+        "forgotten_facts", [])
+    if canonical in forgotten:
+        data["preferences"]["forgotten_facts"] = [
+            f for f in forgotten if f != canonical]
     if not canonical:
         canonical = key.strip().lower()
     # Drop legacy alias keys for this fact so a correction can
@@ -431,7 +543,8 @@ def remember(key, value):
 
 
 def recall(key):
-    facts = _load()["facts"]
+    data = _load()
+    facts = data["facts"]
     canonical = _canonical_fact_key(key)
     if canonical in facts:
         return _clean_fact_value(canonical, facts[canonical])
@@ -448,6 +561,14 @@ def recall(key):
     for fact_key, value in facts.items():
         if _norm_fact_key(fact_key) == canonical:
             return value
+    # Not in facts at all: the value may survive only in a
+    # taught answer, a note, or the chat history (the brain
+    # confirmed it in chat without saving a fact). Recover and
+    # promote it so the next recall is a plain fact lookup.
+    recovered = _recover_fact(data, canonical)
+    if recovered:
+        remember(canonical, recovered)
+        return recovered
     return None
 
 
@@ -463,6 +584,16 @@ def forget(key):
                         canonical, data["facts"][fact_key])):
             del data["facts"][fact_key]
             existed = True
+    if canonical in _FACT_LABEL_PATTERNS:
+        # Tombstone: history/learned still mention the old
+        # value, and recovery must not resurrect a forgotten
+        # fact. remember() clears this.
+        if _recover_fact(data, canonical):
+            existed = True
+        prefs = data.setdefault("preferences", {})
+        forgotten = prefs.setdefault("forgotten_facts", [])
+        if canonical not in forgotten:
+            forgotten.append(canonical)
     if existed:
         _save(data)
     return existed

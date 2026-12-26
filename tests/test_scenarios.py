@@ -829,6 +829,97 @@ class TestInterfaceBugRound2(_ScenarioBase):
         self.assertEqual(memory.all_facts(),
                          {"kamathima kama": "kottu"})
 
+    def _seed_raw_memory(self, **stores):
+        data = memory._load()
+        data["facts"] = {}
+        for key, value in stores.items():
+            data[key] = value
+        memory._save(data)
+
+    def test_kamathima_kama_recovered_from_learned(self):
+        # Live: facts empty, "kottu" only in a taught entry
+        # whose question form find_learned cannot match.
+        learned_forms = [
+            [{"q": "mathaka thiyanna mage kamathima kama kottu",
+              "a": "Hari, mathaka thiyagaththa."}],
+            [{"q": "mage kamathima kama mokakda",
+              "a": "Oyage kamathima kama kottu."}],
+            [{"q": "mage kamathima kama mokakda", "a": "kottu"}],
+            [{"q": "kamathima kama", "a": "chicken kottu"}],
+        ]
+        for learned in learned_forms:
+            with self.subTest(learned=learned):
+                self._seed_raw_memory(learned=learned, history=[],
+                                      notes=[])
+                reply = respond("mage kamathima kama mokakda")
+                self.assertIn("kottu", reply.lower())
+                self.assertNotIn("danne na", reply.lower())
+                # Still answered on a second ask (promoted to
+                # a fact, or via the taught answer itself).
+                self.assertIn("kottu", respond(
+                    "mage kamathima kama mokakda").lower())
+
+    def test_kamathima_kama_recovered_from_history(self):
+        history_forms = [
+            [{"user": "mathaka thiyanna mage kamathima kama "
+                      "kottu",
+              "jarvis": "Hari Dulanjan, mama eka mathaka "
+                        "thiyagaththa: oyage kamathima kama "
+                        "kottu."}],
+            [{"user": "mage kamathima kama chicken kottu, "
+                      "mathaka thiyanna",
+              "jarvis": "Hari, mathaka thiyagaththa."}],
+            # Newest mention wins over an older one.
+            [{"user": "mage kamathima kama pizza mathaka "
+                      "thiyanna", "jarvis": "Hari."},
+             {"user": "eka waradi, mage kamathima kama burger",
+              "jarvis": "Hari, hadagaththa."}],
+        ]
+        expected = ["kottu", "chicken kottu", "burger"]
+        for history, want in zip(history_forms, expected):
+            with self.subTest(history=history):
+                self._seed_raw_memory(history=history, learned=[],
+                                      notes=[])
+                reply = respond("mage kamathima kama mokakda")
+                self.assertIn(want, reply.lower())
+                self.assertNotIn("danne na", reply.lower())
+        self.assertNotIn(
+            "pizza", respond(
+                "mage kamathima kama mokakda").lower())
+
+    def test_kamathima_kama_recovered_from_notes(self):
+        self._seed_raw_memory(
+            notes=["Dulanjan kamathima kama: kottu"],
+            learned=[], history=[])
+        reply = respond("mage kamathima kama mokakda")
+        self.assertIn("kottu", reply.lower())
+        self.assertNotIn("danne na", reply.lower())
+
+    def test_kamathima_kama_question_history_no_false_recall(self):
+        # Only the question itself (and a "danne na") in
+        # history: still honestly unknown, no invented food.
+        self._seed_raw_memory(
+            history=[{"user": "mage kamathima kama mokakda",
+                      "jarvis": "Oyage kamathima kama mama thama "
+                                "danne na."}],
+            learned=[], notes=[])
+        reply = respond("mage kamathima kama mokakda")
+        self.assertIn("danne na", reply.lower())
+        self.assertEqual(memory.all_facts(), {})
+
+    def test_kamathima_kama_forget_not_resurrected(self):
+        self._seed_raw_memory(
+            history=[{"user": "mathaka thiyanna mage kamathima "
+                              "kama kottu",
+                      "jarvis": "Hari, mathaka thiyagaththa."}],
+            learned=[], notes=[])
+        self.assertIn("kottu", respond(
+            "mage kamathima kama mokakda").lower())
+        respond("mage kamathima kama amathaka karanna")
+        reply = respond("mage kamathima kama mokakda")
+        self.assertIn("danne na", reply.lower())
+        self.assertNotIn("kottu", reply.lower())
+
     def test_kamathima_paata_not_hijacked_by_kama(self):
         self._seed_raw_facts({
             "favorite food": "kottu",
