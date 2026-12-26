@@ -75,28 +75,28 @@ def diagnose():
             % (len(memory.all_history()), memory.backend_name()))
     except Exception as exc:  # noqa: BLE001 - diagnose must not crash
         log_error("diagnose/memory", exc)
-        report.append("Memory: PROBLEM (%s)" % exc)
+        report.append("Memory: PROBLEM - balanna one")
 
     try:
         log_dir().mkdir(parents=True, exist_ok=True)
         report.append("Error log: OK (%d past errors logged)"
                       % error_count())
     except OSError as exc:
-        report.append("Error log: PROBLEM (%s)" % exc)
+        report.append("Error log: PROBLEM - balanna one")
 
     # AI model (optional - rule brain always works)
     try:
         from core import model
         report.append("AI model: %s" % model.status())
     except Exception as exc:  # noqa: BLE001
-        report.append("AI model: PROBLEM (%s) - rule brain still works"
-                      % exc)
+        report.append("AI model: PROBLEM - offline brain eken wada")
 
     # Voice (optional - text core never depends on it)
     try:
         from core import stt, tts
-        report.append("Voice in (STT): %s"
-                      % (stt.available_engine() or "not installed (optional)"))
+        report.append("Voice in: %s" % (
+            "thiyenawa" if stt.available_engine()
+            else "na (optional, text wada karanawa)"))
         engine = tts.available_engine()
         if engine.startswith("not installed"):
             report.append(
@@ -107,47 +107,35 @@ def diagnose():
         else:
             report.append(
                 "Voice out: browser voice reply thiyenawa "
-                "(Voice reply toggle, default off); server TTS: %s"
-                % engine)
+                "(Voice reply toggle, default off)")
     except Exception as exc:  # noqa: BLE001
-        report.append("Voice: PROBLEM (%s) - text still works" % exc)
+        report.append("Voice: PROBLEM - text wada karanawa")
 
-    # Self-update proposals: pending count + GitHub token presence
-    # (never the token value).
+    # Self-update proposals: pending count only (no internals).
     try:
         from core import proposals
         report.append(
             "Proposals: %d pending (approve kaloth witharai code "
-            "wenas wenne); GitHub token: %s"
-            % (len(proposals.pending_proposals()),
-               "set karala thiyenawa" if proposals.github_token()
-               else "set karala na (approve kalath apply wenne na)"))
+            "wenas wenne)" % len(proposals.pending_proposals()))
     except Exception as exc:  # noqa: BLE001
-        report.append("Proposals: PROBLEM (%s)" % exc)
+        report.append("Proposals: PROBLEM - balanna one")
 
-    # Weather sources + last failure reason (diagnose only; no
-    # live lookup here, diagnose must stay fast and offline-safe).
+    # Weather: plain OK/fail only - no raw error internals,
+    # and no live lookup (diagnose stays fast/offline-safe).
     try:
         from core import weather
         if not weather.enabled():
-            report.append("Weather: OFF (JARVIS_SEARCH=off)")
+            report.append("Weather: OFF karala thiyenne")
         elif weather.last_error():
             report.append(
-                "Weather: Open-Meteo + wttr.in fallback; anthima "
-                "error eka: %s" % weather.last_error())
+                "Weather: anthima check eka fail una, "
+                "ayeth try karanna")
         else:
             report.append(
-                "Weather: OK (Open-Meteo, wttr.in fallback; "
-                "Dubai coords hardcoded)")
+                "Weather: OK (internet eken balanawa)")
     except Exception as exc:  # noqa: BLE001
-        report.append("Weather: PROBLEM (%s)" % exc)
+        report.append("Weather: PROBLEM - ayeth try karanna")
 
-    root = Path(__file__).resolve().parent.parent
-    for rel in ("app.py", "server.py", "core/engine.py",
-                "core/commands.py", "core/brain.py", "core/model.py",
-                "core/memory.py", "core/language.py"):
-        report.append("%s: %s" % (rel, "OK" if (root / rel).exists()
-                                  else "MISSING"))
     privacy = (
         "Privacy: no telemetry. Face/voice templates oyage phone "
         "browser ekema witharai, cloud ekata yanne na. Command "
@@ -163,8 +151,8 @@ def diagnose():
                 "denna; memory/history JARVIS gawama permanent")
         elif model.current_name() in ("api", "deepseek"):
             privacy += (
-                ". API brain eka select karala eth JARVIS_API_KEY "
-                "na, e nisa offline brain eken wada")
+                ". API brain eka select karala eth key eka na, "
+                "e nisa offline brain eken wada")
     except Exception:  # noqa: BLE001 - diagnose must not crash
         pass
     report.append(privacy)

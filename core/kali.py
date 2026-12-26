@@ -72,6 +72,26 @@ def _stamp():
         return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _fmt_stamp(value, lang=language.SINGLISH):
+    """Human stamp for chat: '2026-12-27 02:15 (Dubai)'.
+
+    Raw ISO ('2026-12-27T02:15:00+04:00') confused Dulanjan;
+    never show the T/offset form in status text.
+    """
+    seen = _parse_stamp(value)
+    if seen is None:
+        return str(value or "")
+    try:
+        from core import clock
+        tz = clock._tzinfo(clock.tz_name())
+        if seen.tzinfo is not None and tz is not None:
+            seen = seen.astimezone(tz)
+        place = clock.place(lang)
+    except Exception:  # noqa: BLE001
+        place = "Dubai"
+    return "%s (%s)" % (seen.strftime("%Y-%m-%d %H:%M"), place)
+
+
 def _parse_stamp(value):
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -405,21 +425,21 @@ def status_text(lang=language.SINGLISH):
     agent = agent_status()
     if agent["online"]:
         head = pick("Kali agent එක online ✅ (අන්තිමට දැක්කේ %s)"
-                    % agent["last_seen"],
+                    % _fmt_stamp(agent["last_seen"], lang),
                     "Kali agent eka online ✅ (anthimata dakke %s)"
-                    % agent["last_seen"],
+                    % _fmt_stamp(agent["last_seen"], lang),
                     "Kali agent is online ✅ (last seen %s)"
-                    % agent["last_seen"])
+                    % _fmt_stamp(agent["last_seen"], lang))
     elif agent["last_seen"]:
         head = pick("Kali agent එක offline (අන්තිමට දැක්කේ %s). "
                     "Lankawe computer එක on කරලා agent එක run "
-                    "කරන්න." % agent["last_seen"],
+                    "කරන්න." % _fmt_stamp(agent["last_seen"], lang),
                     "Kali agent eka offline (anthimata dakke %s). "
                     "Lankawe computer eka on karala agent eka run "
-                    "karanna." % agent["last_seen"],
+                    "karanna." % _fmt_stamp(agent["last_seen"], lang),
                     "Kali agent is offline (last seen %s). Turn on "
                     "the Sri Lanka computer and run the agent."
-                    % agent["last_seen"])
+                    % _fmt_stamp(agent["last_seen"], lang))
     else:
         head = pick("Kali agent එක තවම connect වෙලා නැහැ. "
                     "Lankawe computer එකේ kali_agent.py install "
@@ -446,7 +466,7 @@ def status_text(lang=language.SINGLISH):
     for job in jobs:
         lines.append("- #%d %s %s [%s] %s" % (
             job.get("id"), job.get("tool"), job.get("target") or "",
-            job.get("status"), job.get("created") or ""))
+            job.get("status"), _fmt_stamp(job.get("created"), lang)))
         if job.get("status") in ("done", "failed") and \
                 job.get("output"):
             lines.append(job["output"][:1500])

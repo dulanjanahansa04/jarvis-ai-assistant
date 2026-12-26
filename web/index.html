@@ -620,7 +620,8 @@ async function loadDocuments() {
     data = await res.json();
   } catch (e) { return; }
   document.querySelectorAll('.documentCard').forEach(el => el.remove());
-  (data.documents || []).slice(0, 3).forEach(showDocumentCard);
+  // Latest 3, oldest-first so numbering reads #1, #2, #3 top-down.
+  (data.documents || []).slice(-3).forEach(showDocumentCard);
 }
 
 function showDocumentCard(d) {
@@ -640,7 +641,7 @@ function showDocumentCard(d) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'download';
-    btn.textContent = '⬇️ Download .' + ext;
+    btn.textContent = '⬇️ #' + d.id + ' Download .' + ext;
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       try {

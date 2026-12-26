@@ -2,7 +2,8 @@
 
 Language lock: the reply language mirrors the user's language
 (core/language.py). Commands work in all three, e.g. time / welawa /
-වෙලාව. Everything here works offline except open/search.
+වෙලාව. Basic commands work without internet when JARVIS runs
+locally; search/weather/photo reading/the API brain need internet.
 """
 
 import re
@@ -58,7 +59,7 @@ HELP = {
   version                  - මගේ version එකයි අන්තිම update එකයි
   privacy                  - ඔබේ දේවල් ආරක්ෂා වෙන විදිහ
   exit                     - නවත්තන්න
-ඉතිරි සියල්ල internet නැතුවත් වැඩ කරනවා.""",
+වෙලාව, මතක, සටහන්, reminders වගේ basic දේවල් internet නැතුවත් වැඩ කරනවා (JARVIS computer එකේ run වෙනවා නම්). Search, weather, photo කියවීම සහ AI brain එකට internet ඕනේ. Cloud එකෙන් මාව ගන්නත් internet ඕනේ.""",
     language.SINGLISH: """Mata karanna puluwan dewal:
   udaw                     - me list eka
   welawa                   - dan welawa
@@ -96,7 +97,7 @@ HELP = {
   version                  - mage version ekai anthima update ekai
   privacy                  - oyage dewal araksha wena widiya
   exit                     - nawaththanna
-Ithiri siyalla internet nathuwath wada karanawa.""",
+Welawa, mathaka, satahan, reminders wage basic dewal internet nathuwath wada karanawa (JARVIS computer eke run wenawa nam). Search, weather, photo kiyawima saha AI brain ekata internet one. Cloud eken mawa gannath internet one.""",
     language.ENGLISH: """Commands:
   help                     - show this help
   time                     - current time
@@ -135,7 +136,7 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   version                  - my version and last update
   privacy                  - how your data is protected
   exit                     - quit
-Everything else works fully offline.""",
+Basic commands (time, memory, notes, reminders) work without internet when JARVIS runs on a computer. Search, weather, photo reading and the AI brain need internet, and reaching the cloud JARVIS needs internet too.""",
 }
 
 _DAYS_SI = ["සඳුදා", "අඟහරුවාදා", "බදාදා", "බ්‍රහස්පතින්දා",
@@ -267,7 +268,7 @@ def _fact_lookup(key):
 _WEATHER_FILLER = {
     "mata", "kiyanna", "kiyanne", "puluwanda", "ada", "dan",
     "heta", "please", "tell", "me", "what", "is", "the", "mage", "gama", "gedara",
-    "how", "in", "at", "eka", "eke",
+    "how", "in", "at", "eka", "eke", "kalin", "wage", "nemei",
 }
 
 
@@ -282,6 +283,12 @@ def _weather_city(text, lower):
     if any(w in lower for w in ("tool", "hadanna", "hadala",
                                  "add karanna", "proposal",
                                  "feature")):
+        return None
+    # "heta weather nemei, heta plan eka kiyanna" - he explicitly
+    # said NOT weather; the keyword must not hijack the request.
+    if re.search(r"\b(weather|kalagunaya)\b[^?]*\b(nemei|epa|not)\b|"
+                 r"\b(nemei|not)\b[^?]*\b(weather|kalagunaya)\b|"
+                 r"කාලගුණ[^?]*නෙවෙයි", lower):
         return None
     if not any(w in lower for w in ("weather", "kalagunaya",
                                      "කාලගුණ", "wassa wadinawa",
@@ -507,8 +514,9 @@ def _day_work_reply(lang, lower):
     # (past) is NOT asking for today's work list.
     match = re.match(
         r"(?:mage\s+|mata\s+)?(ada|heta|today|tomorrow)\s+"
-        r"(?:wada|plan|schedule|work)(?:\s+eka)?"
-        r"(?:\s+(?:monawada|monada|mokakda))?\s*[?.!]*$",
+        r"(?:wada|plan|schedule|work)(?:\s+eka(?:k)?)?"
+        r"(?:\s+(?:monawada|monada|mokakda|kiyanna|hadanna|"
+        r"hadala denna))?\s*[?.!]*$",
         lower)
     if not match:
         match = re.match(
@@ -681,6 +689,21 @@ def _is_recall_request(lower):
     """
     if "patanganna" in lower or "patan ganna" in lower:
         return False  # resume, handled separately
+    # Everyday phrases that merely CONTAIN kalin/mathakada are
+    # not recall requests: a task to do now ("kalin api katha
+    # karapu wage caption ekak hadanna"), his own forgetting
+    # ("kalin monada une kiyala mata mathaka na"), or wanting
+    # to thank someone ("kalin mata udaw karapu kenata sthuthi
+    # kiyanna one") must not dump history at him.
+    if re.search(r"\b(caption|poem|sinduwak|sindu|kathawak|"
+                 r"hadanna|hadala denna|liyanna|liyala denna)\b",
+                 lower) and not re.match(
+                     r"kalin\s+(monada|monawada)\s+(kare|katha)", lower):
+        return False
+    if "mata mathaka na" in lower or "mata mathaka naha" in lower:
+        return False
+    if re.search(r"\bsthuthi\s+kiyanna\s+one\b", lower):
+        return False
     patterns = (
         r"kalin\b.*\b(monada|monawada|mokakda|mokadda|kare|"
         r"karapu|katha|kiwwe|une)\b",
@@ -1033,6 +1056,174 @@ def _update_time_reply(lang):
     return "\n".join(lines)
 
 
+def _is_deploy_status_request(lower):
+    """IMG_2284: "Deploy unama hari kiyala mama danaganne
+    kohomada?" - how does he know a deploy succeeded? The brain
+    invented a nonsense test phrase ('mage ekak test karanna'),
+    which then hit the API-error fallback. Answered locally
+    from the running version stamp, never the API."""
+    cmd = lower.strip().strip(".!?…").strip()
+    if "deploy" in cmd or "ඩිප්ලෝයි" in cmd:
+        return bool(re.search(
+            r"danaganne|danne kohomada|kohomada.*(danaganne|"
+            r"balanna|check)|hari ?da|una ?da|unama|iwara ?da|"
+            r"live ?da|hari kiyala|how.*know|is.*(done|live|"
+            r"finished)|වෙලාද|වුණාම|දැනගන්නේ|හරිද", cmd))
+    return bool(re.search(
+        r"(aluth|anthima) (version|update) eka live ?da|"
+        r"how do i know.*(update|version).*(live|done)", cmd))
+
+
+def _deploy_status_reply(lang):
+    """Proof from the code answering right now: if this reply
+    arrives, this version is the one running/live. He does not
+    need to open the Render dashboard himself."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    return pick(
+        "Deploy එක හරි කියලා දැනගන්න ලේසිම විදිහ මේකයි: මම "
+        "දැන් මේ උත්තරේ දෙනවා කියන්නේ දැන් දුවන code එක live. "
+        "මගේ version එක JARVIS v%s, අන්තිම update එක %s. අලුත් "
+        "deploy එකක් බලන්න 'oyage version eka mokakda' කියලා "
+        "අහන්න; update වෙලාව අලුත් වෙලා නම් අලුත් එක live. "
+        "නැත්නම් 'mage ekak test karanna' කියන්න, මම මෙතනම "
+        "test කරලා පෙන්නන්නම්. Render dashboard එක බලන්න "
+        "ඔබට ඕනේ නැහැ."
+        % (version.VERSION, version.UPDATED),
+        "Deploy eka hari kiyala danaganna lesima widiya mekai "
+        "Dulanjan: mama dan me uththare denawa kiyanne dan duwana "
+        "code eka live. Mage version eka JARVIS v%s, anthima "
+        "update eka %s. Aluth deploy ekak balanna 'oyage version "
+        "eka mokakda' kiyala ahanna; update welawa aluth wela nam "
+        "aluth eka live. Nathnam 'mage ekak test karanna' "
+        "kiyanna, mama methanama test karala pennannam. Render "
+        "dashboard eka balanna oyata one na."
+        % (version.VERSION, version.UPDATED),
+        "The easiest way to know a deploy worked: if I am "
+        "answering now, the code running now is live. My version "
+        "is JARVIS v%s, last update %s. To check a new deploy, "
+        "ask 'oyage version eka mokakda'; if the update time is "
+        "newer, the new one is live. Or say 'mage ekak test "
+        "karanna' and I will run a test here. You do not need to "
+        "open the Render dashboard."
+        % (version.VERSION, version.UPDATED))
+
+
+def _is_self_test_request(lower):
+    """IMG_2284: "Mage ekak test karanna." - the test phrase the
+    brain itself told him to type. It matched nothing, fell to
+    the API, errored, and he got the teach fallback. Run a real
+    local self-test instead. Exact/short forms only, so e.g.
+    'photo ekak test karanna' is not hijacked."""
+    cmd = lower.strip().strip(".!?…").strip()
+    cmd = cmd.replace("balannako", "balanna")
+    if cmd in {"mage ekak test karanna", "mage eka test karanna",
+               "ekak test karanna", "eka test karanna",
+               "test karanna", "test ekak karanna",
+               "oyawa test karanna", "jarvis test karanna",
+               "mage ekak test karannako", "self test",
+               "test එකක් කරන්න", "එකක් test කරන්න",
+               "මගේ එකක් test කරන්න"}:
+        return True
+    return bool(re.fullmatch(
+        r"(mage )?(ekak|eka) test karanna(ko)?", cmd))
+
+
+def _self_test_reply(lang):
+    """Real local checks, reported plainly: version/update,
+    Dubai time, memory and saved-item counts, latest proposal.
+    No API call, so no API-error fallback."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    items = proposals.all_proposals()
+    if items:
+        latest = items[-1]
+        proposal_line = pick(
+            "අන්තිම proposal එක: #%d [%s] %s"
+            % (latest.get("id"), latest.get("status"),
+               _short(latest.get("title", ""), 60)),
+            "Anthima proposal eka: #%d [%s] %s"
+            % (latest.get("id"), latest.get("status"),
+               _short(latest.get("title", ""), 60)),
+            "Latest proposal: #%d [%s] %s"
+            % (latest.get("id"), latest.get("status"),
+               _short(latest.get("title", ""), 60)))
+    else:
+        proposal_line = pick("Proposals: තාම නැහැ",
+                             "Proposals: thama na",
+                             "Proposals: none yet")
+    return "\n".join([
+        pick("හරි Dulanjan, මම test කළා ✅ මම online, මේ "
+             "උත්තරේ දෙන code එක live.",
+             "Hari Dulanjan, mama test kala ✅ Mama online, me "
+             "uththare dena code eka live.",
+             "Okay Dulanjan, I ran the test ✅ I am online and "
+             "the code answering you is live."),
+        pick("Version එක: JARVIS v%s (අන්තිම update එක %s)"
+             % (version.VERSION, version.UPDATED),
+             "Version eka: JARVIS v%s (anthima update eka %s)"
+             % (version.VERSION, version.UPDATED),
+             "Version: JARVIS v%s (last update %s)"
+             % (version.VERSION, version.UPDATED)),
+        _time_reply(lang),
+        pick("මතකය: facts %d, උගන්නපු දේවල් %d, සටහන් %d, "
+             "reminders %d"
+             % (len(memory.all_facts()), len(memory.all_learned()),
+                len(memory.all_notes()),
+                len(memory.all_reminders())),
+             "Mathakaya: facts %d, ugannapu dewal %d, satahan "
+             "%d, reminders %d"
+             % (len(memory.all_facts()), len(memory.all_learned()),
+                len(memory.all_notes()),
+                len(memory.all_reminders())),
+             "Memory: %d facts, %d taught answers, %d notes, "
+             "%d reminders"
+             % (len(memory.all_facts()), len(memory.all_learned()),
+                len(memory.all_notes()),
+                len(memory.all_reminders()))),
+        pick("Documents %d, actions %d"
+             % (len(documents.all_documents()),
+                len(actions.all_actions())),
+             "Documents %d, actions %d"
+             % (len(documents.all_documents()),
+                len(actions.all_actions())),
+             "Documents %d, actions %d"
+             % (len(documents.all_documents()),
+                len(actions.all_actions()))),
+        proposal_line,
+    ])
+
+
+def _memory_overview_reply(lang):
+    """Facts vs taught answers are different stores; listing only
+    one made Dulanjan think the other was forgotten. Always show
+    both, clearly labelled (learned-vs-facts fix)."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    facts = memory.all_facts()
+    learned = memory.all_learned()
+    lines = [pick("මතක තියාගත් දේවල් (facts):",
+                  "Mathaka thiyagath dewal (facts):",
+                  "Remembered facts:")]
+    if facts:
+        lines += ["- %s: %s" % item for item in facts.items()]
+    else:
+        lines.append(pick("- තාම මුකුත් නැහැ", "- thama mukuth na",
+                          "- none yet"))
+    lines.append(pick("ඔබ උගන්නපු උත්තර (igena gath dewal):",
+                      "Oya mata ugannapu dewal (igena gath dewal):",
+                      "Answers you taught me (learned):"))
+    if learned:
+        lines += ["%d. %s = %s" % (i, item.get("q", ""),
+                                   item.get("a", ""))
+                  for i, item in enumerate(learned, 1)]
+    else:
+        lines.append(pick(
+            "- තාම මුකුත් නැහැ. 'ඉගෙන ගන්න: ප්‍රශ්නය = පිළිතුර' "
+            "කියලා උගන්නන්න.",
+            "- thama mukuth na. 'igena ganna: prashnaya = "
+            "uththare' kiyala ugannanna.",
+            "- none yet. Try 'learn: question = answer'."))
+    return "\n".join(lines)
+
+
 def _history_view_reply(lang):
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
     turns = memory.all_history(limit=10)
@@ -1336,7 +1527,12 @@ def _personal_reply(lang, lower):
     """Questions about Dulanjan himself - facts/defaults, no search."""
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
     if lower.strip(".!? ") in ("mama kawda", "who am i",
-                                "oyata mata mathakada"):
+                                "oyata mata mathakada",
+                                "oyata mathakada",
+                                "oyata mama mathakada",
+                                "mathakada",
+                                "do you remember me",
+                                "ඔයාට මතකද", "ඔයාට මාව මතකද"):
         return pick("ඔබ Dulanjan, මගේ අයිතිකරු. මට ඔබව මතකයි.",
                     "Oya Dulanjan, mage aithikaru. Mata oyawa mathakai.",
                     "You are Dulanjan, my owner. I remember you.")
@@ -1386,27 +1582,54 @@ def _followup_reply(lang, lower):
             "naththe kiyala kiyanna, nathnam 'udaw' kiyala balanna.",
             "No problem. Tell me which part was unclear and "
             "I'll explain it simply.")
-    if "photo" in lower and any(p in lower for p in (
-            "read karanna", "balanna puluwanda", "wisthara",
-            "dunnoth", "penwanna puluwanda")):
-        return pick(
-            "ඔව්, පුළුවන්. යට තියෙන + button එක ඔබලා photo එක "
-            "දාන්න, මම එකේ තියෙන දේවල් කියවන්නම්.",
-            "Ow, puluwan. Yata thiyena + button eka obala photo "
-            "eka danna, mama eke thiyena dewal kiyawannam.",
-            "Yes. Tap the + button below and upload the photo; "
-            "I'll describe what's in it.")
-    if "photo hadanna puluwanda" in lower or \
-            "photo ekak hadanna puluwanda" in lower:
-        return pick(
-            "තාම බැහැ. Photo tool එකක් ඕනේ නම් 'photo tool එකක් "
-            "හදන්න' කියන්න, මම proposal එකක් හදලා ඔබේ approval "
-            "එකට පෙන්වන්නම්.",
-            "Thama ba. Photo tool ekak one nam 'photo tool ekak "
-            "hadanna' kiyanna, mama proposal ekak hadala oyage "
-            "approval ekata pennannam.",
-            "Not yet. Say 'photo tool ekak hadanna' and I'll "
-            "make a proposal for your approval.")
+    # Photo READ vs GENERATE must never be confused: reading an
+    # uploaded photo works (+ button); generating/editing a new
+    # photo does not yet. Answer locally so the API brain cannot
+    # claim either the wrong way. "photo tool ekak hadanna" is a
+    # feature request (proposal), not a generate request.
+    if any(w in lower for w in ("photo", "image", "picture",
+                                 "පින්තූර")) \
+            and "tool" not in lower:
+        generate = any(p in lower for p in (
+            "hadanna", "hadala denna", "hadala dennako",
+            "generate", "create karanna", "draw", "edit",
+            "wenas karanna", "හදන්න", "අඳින්න", "වෙනස් කරන්න"))
+        read = any(p in lower for p in (
+            "read", "kiyawanna", "balanna", "balala", "wisthara",
+            "dunnoth", "penwanna", "danna puluwanda", "upload",
+            "කියවන්න", "බලන්න", "විස්තර"))
+        if generate:
+            return pick(
+                "තාම බැහැ photo/image එකක් හදන්න, generate කරන්න "
+                "හරි edit කරන්න. මට පුළුවන් ඔබ දාන photo එකක් "
+                "කියවලා විස්තර කියන්න විතරයි (+ button එකෙන් "
+                "දාන්න). Photo හදන tool එකක් ඕනේ නම් 'photo "
+                "tool එකක් හදන්න' කියන්න, මම proposal එකක් "
+                "හදලා ඔබේ approval එකට පෙන්වන්නම්.",
+                "Thama ba photo/image ekak hadanna, generate "
+                "karanna hari edit karanna. Mata puluwan oya dana "
+                "photo ekak kiyawala wisthara kiyanna witharai "
+                "(+ button eken danna). Photo hadana tool ekak "
+                "one nam 'photo tool ekak hadanna' kiyanna, mama "
+                "proposal ekak hadala oyage approval ekata "
+                "pennannam.",
+                "I can't generate or edit photos/images yet. I can "
+                "only read a photo you upload (+ button) and "
+                "describe it. Say 'photo tool ekak hadanna' and "
+                "I'll make a proposal for your approval.")
+        if read:
+            return pick(
+                "ඔව්, පුළුවන් photo එකක් කියවන්න. යට තියෙන + "
+                "button එක ඔබලා photo එක දාන්න, මම එකේ තියෙන "
+                "දේවල් කියවන්නම්. හැබැයි අලුත් photo එකක් හදන්න "
+                "/ generate කරන්න තාම බැහැ.",
+                "Ow, puluwan photo ekak kiyawanna. Yata thiyena "
+                "+ button eka obala photo eka danna, mama eke "
+                "thiyena dewal kiyawannam. Habai aluth photo ekak "
+                "hadanna / generate karanna thama ba.",
+                "Yes, I can read a photo. Tap the + button below "
+                "and upload it; I'll describe what's in it. I "
+                "can't generate a new photo yet.")
     if lower.strip(".!? ") in ("mata aluth feature ekak one",
                                 "aluth feature ekak one"):
         return pick("හරි, මොන feature එකද ඕනේ? කියන්න, මම "
@@ -1503,6 +1726,286 @@ def _reminder_ask_reply(lang, context=""):
         "I'll save the reminder." % when)
 
 
+def _strip_help_prefix(text):
+    """'mata udaw karanna me caption eka hadanna' -> the task.
+
+    "udaw" alone is the help command, but "udaw karanna <task>"
+    is a request to DO the task - returning the HELP list (or
+    the capabilities list) hijacks it. Returns the remaining
+    task text, or None when there is no specific task.
+    """
+    match = re.match(
+        r"(?:mata\s+)?(?:poddak\s+)?udaw(?:wak)?\s+"
+        r"(?:karanna puluwanda|karannako|karanna|karala|one|"
+        r"karanna one)\s+(?:mata\s+)?(.+)$",
+        text.strip(), re.IGNORECASE | re.DOTALL)
+    if not match:
+        match = re.match(
+            r"udaw\s+karanna\s+puluwanda\s+mata\s+(.+)$",
+            text.strip(), re.IGNORECASE | re.DOTALL)
+    if not match:
+        return None
+    task = match.group(1).strip()
+    # Generic remainder ("mata udaw karanna puluwanda" with the
+    # puluwanda consumed differently) is still just help.
+    if task.lower().strip(".!? ") in {
+            "puluwanda", "mata", "ekak", "deyak"}:
+        return None
+    return task
+
+
+def _price_reply(lang, text, lower):
+    """Price questions: search a named item, never invent.
+
+    "Dubai wala iPhone price eka kiyada" / "phone ekaka mila
+    kiyada" used to fall through the API to the teach fallback
+    when the API errored. A named item is searched; a bare
+    "meka kiyada" asks which item (JARVIS cannot see it).
+    """
+    if not re.search(r"\b(mila|price|ganan|keeyada|kiyada|"
+                     r"how much)\b|මිල|කීයද", lower):
+        return None
+    if not re.search(r"\b(mila|price|ganan)\b|මිල", lower) and \
+            not re.match(r"(meka|meeka|eka|meeke|meke)\s+"
+                         r"(kiyada|keeyada)\b", lower):
+        return None  # "welawa kiyada" etc. are not prices
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    item = re.sub(
+        r"\b(mata|udaw|karanna|karannako|balanna|kiyanna|"
+        r"puluwanda|mila|price|ganan|eka|eke|ekaka|kiyada|"
+        r"keeyada|how|much|is|the|of|wala|dan|please)\b",
+        " ", lower)
+    item = " ".join(item.split()).strip(" ?.!")
+    if item in ("", "meka", "meeka", "meeke", "meke", "eka",
+                "deya", "baduwak", "item ekak"):
+        return pick(
+            "කොයි බඩුවේ මිලද? නම හරි model එක හරි කියන්න, "
+            "මම internet එකෙන් හොයලා කියන්නම්. බඩුව මට "
+            "පේන්නේ නැති නිසා මිල හිතලා කියන්නේ නැහැ.",
+            "Koi baduwe milada? Nama hari model eka hari "
+            "kiyanna, mama internet eken hoyala kiyannam. "
+            "Baduwa mata penne nathi nisa mila hithala "
+            "kiyanne na.",
+            "Which item's price? Tell me its name or model "
+            "and I'll look it up online. I can't see the "
+            "item, so I won't guess a price.")
+    found = _search_reply(lang, item + " price")
+    if found:
+        return found
+    return pick(
+        "'%s' එකේ හරි මිල internet එකෙන් තහවුරු කරගන්න "
+        "බැරි වුණා. Shop එකයි model එකයි කිව්වොත් ආයෙත් "
+        "හොයන්නම්; මිල හිතලා කියන්නේ නැහැ." % item,
+        "'%s' eke hari mila internet eken thahawuru "
+        "karaganna bari una. Shop ekai model ekai kiwwoth "
+        "ayeth hoyannam; mila hithala kiyanne na." % item,
+        "I couldn't confirm the price of '%s' online. "
+        "Tell me the shop and model and I'll search again; "
+        "I won't guess a price." % item)
+
+
+def _everyday_reply(lang, lower):
+    """Everyday kalin/heta statements, answered as statements.
+
+    These contain command keywords but are conversation:
+    acknowledging them (and offering a reminder) beats the
+    teach fallback when the API brain is down, and beats a
+    history/weather hijack when it is up.
+    """
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    if "mata mathaka na" in lower or "mata mathaka naha" in lower:
+        return pick(
+            "කමක් නැහැ. ඕනේ නම් 'කලින් මොනවද කළේ' කියලා "
+            "අහන්න, මම history එක බලලා කියන්නම්.",
+            "Kamak na. One nam 'kalin monada kare' kiyala "
+            "ahanna, mama history eka balala kiyannam.",
+            "No problem. Ask 'what did we do before' and "
+            "I'll check our history.")
+    if re.search(r"\bsthuthi\s+kiyanna\s+one\b", lower):
+        return pick(
+            "හරි, මෙහෙම කියන්න පුළුවන්: 'ඔයා කරපු උදව්වට "
+            "බොහොම ස්තුතියි, මට ඒක ගොඩක් වටිනවා.'",
+            "Hari, mehema kiyanna puluwan: 'Oya karapu "
+            "udawwata bohoma sthuthi, mata eka godak "
+            "watinawa.'",
+            "You could say: 'Thank you so much for your "
+            "help, it means a lot to me.'")
+    if re.match(r"kalin\b.*\bwage\b", lower) and not re.search(
+            r"\b(caption|poem|sindu|kathawak|hadanna|liyanna|"
+            r"weather|welawa|dinaya|kohomada|kiyada)\b",
+            lower):
+        return pick(
+            "හරි, කලින් වගේම කරමු. මතක තියාගන්න ඕනේ නම් "
+            "'මතක කරන්න ...' කියලා කියන්න, reminder එකක් "
+            "දාන්නම්.",
+            "Hari, kalin wagema karamu. Mathaka thiyaganna "
+            "one nam 'mathak karanna ...' kiyala kiyanna, "
+            "reminder ekak dannam.",
+            "Okay, let's do it like before. If you want a "
+            "reminder, say 'remind me ...'.")
+    if re.search(r"\bheta\b.*\bcall karanna\b", lower):
+        return pick(
+            "මට phone call කරන්න බැහැ, ඒත් හෙට මතක කරන්න "
+            "reminder එකක් දාන්න පුළුවන්: 'මතක් කරන්න හෙට "
+            "උදේට call කරන්න' කියලා කියන්න.",
+            "Mata phone call karanna ba, eth heta mathak "
+            "karanna reminder ekak danna puluwan: 'mathak "
+            "karanna heta udeta call karanna' kiyala "
+            "kiyanna.",
+            "I can't make phone calls, but I can save a "
+            "reminder for tomorrow: say 'remind me to call "
+            "tomorrow morning'.")
+    if re.match(r"heta\s+(enna puluwanda|oyata enna)", lower):
+        return pick(
+            "මට ඇත්තටම එන්න බැහැ, මම ඉන්නේ phone එකෙයි "
+            "cloud එකෙයි. ඒත් මෙහෙන්ම ඕනේ වෙලාවක කතා "
+            "කරන්න පුළුවන්.",
+            "Mata aththatama enna ba, mama inne phone "
+            "ekei cloud ekei. Eth mehenma one welawaka "
+            "katha karanna puluwan.",
+            "I can't physically come; I live in your "
+            "phone and the cloud. But you can talk to me "
+            "here any time.")
+    if re.match(r"heta\s+(mata|mama)\b.*"
+                r"\b(thiyenawa|yanawa|one|innawa|wada)\b",
+                lower) and "?" not in lower and not re.search(
+                r"\b(mokada|monada|monawada|kohomada|kiyada|"
+                r"puluwanda)\b", lower):
+        return pick(
+            "හරි, ඒක හෙටට තියෙන දෙයක් විදිහට ගත්තා. "
+            "මතක තියාගන්න ඕනේ නම් 'මතක් කරන්න හෙට ...' "
+            "කියලා කියන්න, reminder එකක් දාන්නම්.",
+            "Hari, eka hetata thiyena deyak widihata "
+            "gaththa. Mathaka thiyaganna one nam 'mathak "
+            "karanna heta ...' kiyala kiyanna, reminder "
+            "ekak dannam.",
+            "Okay, noted as something for tomorrow. If "
+            "you want a reminder, say 'remind me "
+            "tomorrow ...'.")
+    return None
+
+
+
+def _batch_everyday_reply(lang, lower):
+    """Recipe/exercise/WiFi-password/birthday requests.
+
+    Interface-test batch (2026-12-27): these ordinary requests
+    fell through an unavailable API brain to the teach fallback.
+    Answer locally and honestly in all three languages; a WiFi
+    password is never invented or extracted.
+    """
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    if re.search(r"\b(wifi|wi-fi)\b", lower) and re.search(
+            r"\b(password|passcode)\b|මුරපද", lower):
+        return pick(
+            "ඔබේ WiFi password එක මම දන්නේ නැහැ, හිතලා කියන්නෙත් "
+            "නැහැ. Router එකේ ලේබලය බලන්න, නැත්නම් WiFi අයිතිකරුගෙන් "
+            "අහන්න. දැනටමත් සම්බන්ධ වෙලා තියෙන ඔබේම phone එකේ "
+            "WiFi settings වලින් සමහර වෙලාවට බලන්න පුළුවන්.",
+            "Oyage WiFi password eka mama danne na, hithala "
+            "kiyanneth na. Router eke label eka balanna, nathnam "
+            "WiFi aithikarugen ahanna. Danatamath connect wela "
+            "thiyena oyagema phone eke WiFi settings walin samahara "
+            "welawata balanna puluwan.",
+            "I don't know your WiFi password and I won't guess it. "
+            "Check the router label or ask the WiFi owner. On your "
+            "own phone that is already connected, WiFi settings "
+            "can sometimes show it.")
+    if "tool" in lower or "feature" in lower:
+        return None
+    if re.search(r"\b(recipe|resipi)\b|වට්ටෝරුව", lower):
+        return pick(
+            "ලේසි බිත්තර බත් recipe එකක්:\n"
+            "1. බත් කෝප්ප 2ක්, බිත්තර 2ක්, කපාගත් ළූණු, සුදුළූණු, "
+            "එළවළු ටිකක් සහ සෝයා සෝස් මේස හැන්දක් ගන්න.\n"
+            "2. තෙල් ටිකක් රත් කර බිත්තර scramble කරලා අයින් කරන්න.\n"
+            "3. එම පෑන් එකේ ළූණු, සුදුළූණු සහ එළවළු විනාඩි 3ක් බදින්න.\n"
+            "4. බත්, සෝයා සෝස්, ලුණු සහ ගම්මිරිස් දාලා හොඳින් මිශ්‍ර කරන්න.\n"
+            "5. බිත්තර ආයෙත් දාලා විනාඩියක් රත් කරලා කන්න.\n"
+            "වෙන කෑමක recipe එකක් ඕනේ නම් කෑමේ නම කියන්න.",
+            "Lesi biththara bath recipe ekak:\n"
+            "1. Bath koppa 2k, biththara 2k, kapagath luunu, "
+            "suduluunu, elawalu tikak saha soya sauce mesa handak "
+            "ganna.\n"
+            "2. Thel tikak rath kara biththara scramble karala "
+            "ayin karanna.\n"
+            "3. Ema pan eke luunu, suduluunu saha elawalu winadi "
+            "3k badinna.\n"
+            "4. Bath, soya sauce, lunu saha gammiris dala hodin "
+            "mishra karanna.\n"
+            "5. Biththara ayeth dala winadiyak rath karala kanna.\n"
+            "Wena kaamaka recipe ekak one nam kaame nama kiyanna.",
+            "An easy egg fried-rice recipe:\n"
+            "1. Take 2 cups cooked rice, 2 eggs, chopped onion, "
+            "garlic, some vegetables and 1 tablespoon soy sauce.\n"
+            "2. Heat a little oil, scramble the eggs and set aside.\n"
+            "3. Fry the onion, garlic and vegetables for 3 minutes.\n"
+            "4. Add rice, soy sauce, salt and pepper; mix well.\n"
+            "5. Return the eggs, heat for 1 minute and serve.\n"
+            "Tell me another dish if you want a different recipe.")
+    if re.search(r"\b(exercise|workout)\b.*\b(plan|routine)\b|"
+                 r"\b(plan|routine)\b.*\b(exercise|workout)\b|"
+                 r"ව්‍යායාම සැලැස්ම", lower):
+        return pick(
+            "සරල සතියේ exercise plan එකක්:\n"
+            "- සඳුදා: push-ups 3×8, squats 3×12, plank තත්පර 30×3\n"
+            "- අඟහරුවාදා: විනාඩි 20ක් ඇවිදින්න\n"
+            "- බදාදා: rows/backpack rows 3×10, lunges 3×8, "
+            "glute bridge 3×12\n"
+            "- බ්‍රහස්පතින්දා: විවේකය හෝ සැහැල්ලු stretching\n"
+            "- සිකුරාදා: push-ups, squats සහ plank නැවත කරන්න\n"
+            "- සෙනසුරාදා: විනාඩි 20-30ක් ඇවිදින්න\n"
+            "- ඉරිදා: විවේකය\n"
+            "වේදනාවක් එනවා නම් නවත්තන්න. අමාරු නම් reps අඩු කරන්න; "
+            "ලේසි නම් ටිකෙන් ටික වැඩි කරන්න.",
+            "Sarala sathiye exercise plan ekak:\n"
+            "- Sanduda: push-ups 3x8, squats 3x12, plank "
+            "thathpara 30x3\n"
+            "- Angaharuwada: winadi 20k awidinna\n"
+            "- Badada: backpack rows 3x10, lunges 3x8, "
+            "glute bridge 3x12\n"
+            "- Brahaspathinda: rest hari light stretching\n"
+            "- Sikurada: push-ups, squats saha plank nawatha "
+            "karanna\n"
+            "- Senasurada: winadi 20-30k awidinna\n"
+            "- Irida: rest\n"
+            "Wedanawak enawa nam nawaththanna. Amarui nam reps adu "
+            "karanna; lesi nam tiken tika wadi karanna.",
+            "A simple weekly exercise plan:\n"
+            "- Monday: push-ups 3x8, squats 3x12, plank 30s x3\n"
+            "- Tuesday: walk for 20 minutes\n"
+            "- Wednesday: backpack rows 3x10, lunges 3x8, "
+            "glute bridge 3x12\n"
+            "- Thursday: rest or light stretching\n"
+            "- Friday: repeat push-ups, squats and plank\n"
+            "- Saturday: walk for 20-30 minutes\n"
+            "- Sunday: rest\n"
+            "Stop if something hurts. Reduce reps if it is hard; "
+            "increase gradually if it is easy.")
+    if re.search(r"\bbirthday\b.*\b(wish|message)\b|"
+                 r"\b(wish|message)\b.*\bbirthday\b|"
+                 r"උපන්දින.*සුබ පැතුම", lower):
+        return pick(
+            "මෙන්න birthday wish එකක්:\n"
+            "\"සුබ උපන්දිනයක් වේවා! 🎂 ඔබේ අලුත් අවුරුද්ද සතුට, "
+            "සෞඛ්‍යය සහ ඔබ හීන දකින හැම සාර්ථකත්වයක්ම ලැබෙන "
+            "අවුරුද්දක් වේවා.\"\n"
+            "කාටද කියලා කිව්වොත් නම දාලා තවත් ලස්සනට හදලා දෙන්නම්.",
+            "Menna birthday wish ekak:\n"
+            "\"Suba upandinayak wewa! 🎂 Oyage aluth awurudda "
+            "sathuta, saukya saha oya heena dakina hama "
+            "sarthakathwayakma labena awuruddak wewa.\"\n"
+            "Katada kiyala kiwwoth nama dala thawath lassanata "
+            "hadala dennam.",
+            "Here is a birthday wish:\n"
+            "\"Happy birthday! 🎂 May your new year bring you "
+            "happiness, good health and every success you dream "
+            "of.\"\n"
+            "Tell me who it is for and I'll personalise it with "
+            "their name.")
+    return None
+
+
 def handle(command):
     """Run one command and return JARVIS's reply. Returns 'EXIT' to quit."""
     text = (command or "").strip()
@@ -1529,6 +2032,10 @@ def handle(command):
                      language.ENGLISH):
         lang = preferred
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    # "mata udaw karanna <task>" - do the task, not HELP list.
+    task = _strip_help_prefix(text)
+    if task:
+        return handle(task)
     reply = _api_memory_reply(lang, lower)
     if reply:
         return reply
@@ -1719,22 +2226,11 @@ def handle(command):
 
     if lower in {"igena gath dewal", "igena gaththa dewal",
                  "ugannapu dewal", "learned", "what have you learned",
-                 "ඉගෙන ගත් දේවල්"}:
-        items = memory.all_learned()
-        if not items:
-            return pick(
-                "ඔබ මට තාම මුකුත් උගන්නලා නැහැ. 'ඉගෙන ගන්න: "
-                "ප්‍රශ්නය = පිළිතුර' කියලා උගන්නන්න.",
-                "Oya mata thama mukuth ugannala na. 'igena ganna: "
-                "prashnaya = uththare' kiyala ugannanna.",
-                "You haven't taught me anything yet. Try 'learn: "
-                "question = answer'.")
-        header = pick("ඔබ මට උගන්නපු දේවල්:\n",
-                      "Oya mata ugannapu dewal:\n",
-                      "What you taught me:\n")
-        return header + "\n".join(
-            "%d. %s = %s" % (i, item.get("q", ""), item.get("a", ""))
-            for i, item in enumerate(items, 1))
+                 "ඉගෙන ගත් දේවල්", "igena gath dewal balanna",
+                 "ugannapu dewal balanna", "mage mathaka monawada",
+                 "mage mathaka", "mathaka balanna",
+                 "mathaka thiyagath dewal"}:
+        return _memory_overview_reply(lang)
 
     match = re.match(
         r"(?:igena gath(?:tha)? eka amathaka karanna|"
@@ -1774,12 +2270,34 @@ def handle(command):
         return _update_time_reply(lang)
     if _is_version_request(lower):
         return _version_reply(lang)
+    # Deploy proof / self-test: local, before fuzzy/API (IMG_2284).
+    if _is_deploy_status_request(lower):
+        return _deploy_status_reply(lang)
+    if _is_self_test_request(lower):
+        return _self_test_reply(lang)
     if _is_proposal_followup(lower):
         return _proposal_status_reply(lang)
     # Resume beats recall/API: "kalin karapu eka nawatha
     # patanganna" continues the last topic from permanent history.
     if _is_resume_request(lower):
         return _resume_reply(lang)
+    neg = re.match(r".*?\bnemei[, ]\s*(.+)$", lower)
+    if neg and re.search(r"\b(weather|dinaya|welawa)\b",
+                         lower[:neg.start(1)]):
+        return handle(neg.group(1))
+    wage = re.match(r"kalin\b.*\bwage\s+(.+)$", lower)
+    if wage and re.search(r"\b(caption|poem|sindu|kathawak|"
+                          r"hadanna|liyanna)\b", wage.group(1)):
+        return handle(wage.group(1))
+    everyday = _everyday_reply(lang, lower)
+    if everyday:
+        return everyday
+    price = _price_reply(lang, text, lower)
+    if price:
+        return price
+    batch = _batch_everyday_reply(lang, lower)
+    if batch:
+        return batch
     if _is_recall_request(lower) or "last conversation" in lower \
             or "what were we talking" in lower:
         return _history_recall_reply(lang)
@@ -2073,13 +2591,11 @@ def handle(command):
                     "Eka mama mathaka thiyagena hitiye na.",
                     "I wasn't remembering that.")
 
-    if lower in {"facts", "mathaka", "මතක"}:
-        facts = memory.all_facts()
-        if not facts:
-            return pick("මම තාම මුකුත් මතක තියාගෙන නැහැ.",
-                        "Mama thama mukuth mathaka thiyagena na.",
-                        "I don't remember anything yet.")
-        return "\n".join("- %s: %s" % item for item in facts.items())
+    if lower in {"facts", "mathaka", "මතක", "facts balanna",
+                 "mathaka balanna", "mage mathaka",
+                 "mage mathaka monawada", "mathaka thiyagath dewal",
+                 "mathaka thiyagaththa dewal"}:
+        return _memory_overview_reply(lang)
 
     # --- notes ---
     match = re.match(r"(?:note|satahana|සටහන)\s*[:\-]?\s+(.+)$", text,
@@ -2161,13 +2677,13 @@ def handle(command):
         # via the fuzzy branch below.
         lang = language.SINGLISH
         if is_online():
-            return pick("Online. සියලුම commands වැඩ කරනවා.",
-                        "Online. Siyaluma commands wada karanawa.",
-                        "Online. All commands are available.")
+            return pick("Online. ප්‍රධාන commands වැඩ කරනවා; weather/search/AI උත්තර වලට internet ඕනේ, ඒවා සමහර වෙලාවට fail වෙන්න පුළුවන්.",
+                        "Online. Pradhana commands wada karanawa; weather/search/AI uththara walata internet one, ewa samahara welawata fail wenna puluwan.",
+                        "Online. Core commands work; weather/search/AI replies need internet and can sometimes fail.")
         return pick(
-            "Offline. ඒත් මගේ ප්‍රධාන වැඩ සියල්ල වැඩ කරනවා; web "
+            "Offline. ඒත් මතකය/සටහන්/reminders වගේ ප්‍රධාන වැඩ වැඩ කරනවා; web "
             "commands වලට විතරක් internet ඕනේ.",
-            "Offline. Eth mage pradhana wada siyalla wada karanawa; "
+            "Offline. Eth mathakaya/satahan/reminders wage pradhana wada wada karanawa; "
             "web commands walata witharak internet one.",
             "Offline. Core commands, memory and notes still work; "
             "web commands need internet.")
@@ -2287,7 +2803,7 @@ def handle(command):
             "වෙලාව" in lower or "time" in words and any(
             w in words for w in ("what", "tell", "please")):
         return _time_reply(lang)
-    if ("heta" in lower or "tomorrow" in words) and any(
+    if ("heta" in lower or "tomorrow" in words) and "nemei" not in lower and any(
             w in lower for w in ("dinaya", "date", "dawasa",
                                  "දිනය")):
         return _date_reply(lang, offset_days=1)
@@ -2330,15 +2846,15 @@ def handle(command):
             w in lower for w in ("mokakda", "what", "balanna", "check",
                                  "kohomada", "eka")):
         if is_online():
-            return pick("Online. සියලුම commands වැඩ කරනවා.",
-                        "Online. Siyaluma commands wada karanawa.",
-                        "Online. All commands are available.")
+            return pick("Online. ප්‍රධාන commands වැඩ කරනවා; weather/search/AI උත්තර වලට internet ඕනේ, ඒවා සමහර වෙලාවට fail වෙන්න පුළුවන්.",
+                        "Online. Pradhana commands wada karanawa; weather/search/AI uththara walata internet one, ewa samahara welawata fail wenna puluwan.",
+                        "Online. Core commands work; weather/search/AI replies need internet and can sometimes fail.")
         return pick(
-            "Offline. ඒත් මගේ ප්‍රධාන වැඩ සියල්ල වැඩ කරනවා.",
-            "Offline. Eth mage pradhana wada siyalla wada karanawa.",
+            "Offline. ඒත් මතකය/සටහන්/reminders වගේ ප්‍රධාන වැඩ වැඩ කරනවා.",
+            "Offline. Eth mathakaya/satahan/reminders wage pradhana wada wada karanawa.",
             "Offline. Core commands still work.")
     if ("udaw" in lower or "උදව්" in lower) and "puluwanda" not in lower \
-            and "පුළුවන්ද" not in lower:
+            and "පුළුවන්ද" not in lower and len(words) <= 5:
         return HELP[lang]
 
     # --- feature/tool request: proposal + Dulanjan's approval ---
@@ -2381,6 +2897,15 @@ def handle(command):
         if found:
             return found
     # Unknown: remember it so "uththare: ..." can teach it.
+    if "caption" in lower:
+        ask = pick(
+            "Caption එකක් හදන්න පුළුවන්. මොනවා ගැනද, "
+            "කාටද කියලා කියන්න, මම හදලා දෙන්නම්.",
+            "Caption ekak hadanna puluwan. Monawa ganada, "
+            "katada kiyala kiyanna, mama hadala dennam.",
+            "I can write a caption. Tell me what it's "
+            "about and who it's for.")
+        return (note + "\n" + ask) if note else ask
     memory.set_last_unknown(text)
     fallback = brain.fallback(text, lang)
     return (note + "\n" + fallback) if note else fallback

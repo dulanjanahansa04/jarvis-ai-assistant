@@ -158,11 +158,11 @@ def list_text(lang=language.SINGLISH):
             str(doc.get("updated", ""))[:10]))
     lines.append(pick(
         "'document <අංකය> බලන්න' කියලා එකක් බලන්න, නැත්නම් "
-        "යට card එකෙන් download කරන්න.",
+        "යට cards වලින් අංකය බලලා download කරන්න.",
         "'document <ankaya> balanna' kiyala ekak balanna, "
-        "nathnam yata card eken download karanna.",
+        "nathnam yata cards walin ankaya balala download karanna.",
         "Say 'document <number> balanna' to read one, or "
-        "download it from the card below."))
+        "download it from its numbered card below."))
     return "\n".join(lines)
 
 

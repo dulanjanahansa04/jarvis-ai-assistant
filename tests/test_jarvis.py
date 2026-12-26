@@ -1062,7 +1062,7 @@ class TestSelfUpdateProposals(unittest.TestCase):
                       "{ padding:10px 12px; }", html)
         self.assertIn("summary.textContent = 'Draft eka balanna'",
                       html)
-        self.assertIn("(data.documents || []).slice(0, 3)", html)
+        self.assertIn("(data.documents || []).slice(-3)", html)
         self.assertIn(".slice(0, 3).forEach(showActionCard)", html)
         self.assertLess(html.index('id="proposals"'),
                         html.index('id="form"'))
@@ -1950,14 +1950,15 @@ class TestStage1Tools(unittest.TestCase):
         self.assertIsNone(result)
         self.assertIn("Open-Meteo: OSError no route", detail)
         self.assertIn("wttr.in: OSError no route", detail)
-        # Diagnose surfaces the last weather error, no live call.
+        # Diagnose: plain fail only, no raw error internals.
         from core import health
         with mock.patch.dict(os.environ,
                              {"JARVIS_SEARCH": "on"}):
             lines = health.diagnose()
         self.assertTrue(any("Weather:" in line
-                            and "no route" in line
+                            and "fail una" in line
                             for line in lines), lines)
+        self.assertNotIn("no route", "\n".join(lines))
 
     def test_fact_recall_beats_date_intent(self):
         # Live bug: "mage gym time eka kawadda?" answered the
@@ -2466,17 +2467,17 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_exact_version_phrase(self):
         reply = handle("Oyage version eka mokakda?")
         self.assertIn("JARVIS v" + version.VERSION, reply)
-        self.assertEqual(version.VERSION, "1.3")
+        self.assertEqual(version.VERSION, "1.4")
         self.assertNotIn("v1.0", reply)
         self.assertIn("Stage 3", reply)
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v1.3", handle("version"))
-        self.assertIn("v1.3", handle("what is your version?"))
+        self.assertIn("v1.4", handle("version"))
+        self.assertIn("v1.4", handle("what is your version?"))
 
     def test_exact_update_time_phrase_not_clock(self):
         reply = handle("Aluth update eka una welawa kiyada?")
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v1.3", reply)
+        self.assertIn("v1.4", reply)
         self.assertNotIn("Dan welawa Dubai wala", reply)
         # Clock still works for the real time question.
         self.assertIn("Dan welawa", handle("welawa kiyada"))
@@ -2504,8 +2505,8 @@ class TestVersionAndUpdateTime(unittest.TestCase):
 
     def test_updated_stamp_current_release(self):
         self.assertEqual(version.UPDATED,
-                         "2026-12-26 23:57 Asia/Dubai")
-        self.assertIn("23:57", handle(
+                         "2026-12-27 02:27 Asia/Dubai")
+        self.assertIn("02:27", handle(
             "Aluth update eka una welawa kiyada?"))
 
     def test_name_defaults_to_dulanjan(self):
@@ -2523,7 +2524,7 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_system_prompt_never_invent_version(self):
         prompt = language.system_prompt(language.SINGLISH)
         self.assertIn("VERSION RULE", prompt)
-        self.assertIn("JARVIS v1.3", prompt)
+        self.assertIn("JARVIS v1.4", prompt)
         self.assertIn("NEVER invent a different version", prompt)
 
 

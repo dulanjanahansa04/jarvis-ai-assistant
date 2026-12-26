@@ -1,20 +1,27 @@
-# WiFi tool module for JARVIS
+# WiFi tool module for JARVIS (proposal #2, wired by Rocky).
+# Honest limit: this runs on the SERVER, so on Render there is no
+# WiFi hardware/tool at all. Never show Dulanjan a raw OS error
+# ("[Errno 2] No such file or directory: 'nmcli'") - plain words.
 
-import subprocess
 import platform
+import subprocess
+
+_NO_TOOL = ("Me server eke WiFi balanna widiyak na "
+            "(cloud server ekak, WiFi hardware ekak na).")
 
 
 def status():
     system = platform.system()
+    if system == "Windows":
+        cmd = ["netsh", "wlan", "show", "interfaces"]
+    elif system == "Darwin":
+        cmd = ["networksetup", "-getairportnetwork", "en0"]
+    else:
+        cmd = ["nmcli", "dev", "wifi"]
     try:
-        if system == "Windows":
-            res = subprocess.run(["netsh", "wlan", "show", "interfaces"], capture_output=True, text=True, timeout=5)
-            return res.stdout.strip() or "No WiFi interface found."
-        elif system == "Darwin":
-            res = subprocess.run(["networksetup", "-getairportnetwork", "en0"], capture_output=True, text=True, timeout=5)
-            return res.stdout.strip() or "No airport network found."
-        else:
-            res = subprocess.run(["nmcli", "dev", "wifi"], capture_output=True, text=True, timeout=5)
-            return res.stdout.strip() or "No wifi found via nmcli."
-    except Exception as e:
-        return f"Could not retrieve WiFi status: {e}"
+        res = subprocess.run(cmd, capture_output=True, text=True,
+                             timeout=5)
+    except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
+        return _NO_TOOL
+    out = (res.stdout or "").strip()
+    return out or _NO_TOOL

@@ -159,6 +159,12 @@ def system_prompt(lang):
         "%s - NEVER invent a different version number or update "
         "time. 'Aluth update eka una welawa kiyada?' asks when "
         "the last update happened, not the clock time. "
+        "DEPLOY RULE: If he asks how he knows a deploy worked, "
+        "the proof is the running version/update time above - "
+        "if you are answering, this code is live; tell him to "
+        "ask 'oyage version eka mokakda' or say 'mage ekak test "
+        "karanna' for a local self-test. Never invent another "
+        "test phrase or send him to the Render dashboard. "
         % (_version.VERSION, _version.UPDATED) +
         "Never ask for passwords, API keys or bank details. "
         "MEMORY/API RULE: The free API is only the brain; "

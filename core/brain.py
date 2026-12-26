@@ -57,6 +57,8 @@ _LOVE = ("mata adarei", "mama oyata adarei", "i love you", "adarei",
 _JOKE = ("joke ekak", "tell me a joke", "හිනා යන්න", "joke",
          "විහිළුවක්")
 _STORY = ("kathawak kiyanna", "kathawak", "tell me a story", "කතාවක්")
+_SONG = ("sinduwak", "sindu ekak", "song ekak", "sing a song",
+         "ගීතයක්", "සින්දුවක්")
 _HAPPY = ("mama sathutui", "mata sathutui", "mama sathutin",
           "harima sathutui", "i am happy", "i'm happy",
           "මම සතුටුයි", "මට සතුටුයි")
@@ -137,7 +139,8 @@ def reply(text, lang=None):
             "Hari%s. Thawa monawa hari oneda?" % suffix,
             "Okay%s. Anything else?" % suffix,
         )
-    if any(p in lower for p in _THANKS):
+    if any(p in lower for p in _THANKS) and not re.search(
+            r"\bsthuthi\s+kiyanna\s+one\b", lower):
         return language.pick(
             lang,
             "ඔබව සාදරයෙන් පිළිගන්නවා%s. තව මොනවා හරි ඕනද?" % suffix,
@@ -220,16 +223,21 @@ def reply(text, lang=None):
             lang,
             "මම ඔබේ පෞද්ගලික සහායකයා%s. වෙලාවයි දිනයයි කියනවා, "
             "සටහන් සහ reminders තියාගන්නවා, ඔබ කියන දේවල් මතක "
-            "තියාගන්නවා. ඔක්කොම internet නැතුවත් වැඩ." % suffix,
+            "තියාගන්නවා. Basic දේවල් internet නැතුවත් වැඩ; search, "
+            "weather, photo කියවීම සහ AI brain එකට internet ඕනේ." % suffix,
             "Mama oyage personal assistant%s. Welayai dinayai "
             "kiyanawa, satahan saha reminders thiyagannawa, oya "
-            "kiyana dewal mathaka thiyagannawa. Okkoma internet "
-            "nathuwath wada." % suffix,
+            "kiyana dewal mathaka thiyagannawa. Basic dewal internet "
+            "nathuwath wada; search, weather, photo kiyawima saha AI "
+            "brain ekata internet one." % suffix,
             "I'm your personal assistant%s. I tell the time and "
             "date, keep notes and reminders, and remember what you "
-            "tell me - all offline too." % suffix,
+            "tell me. Basic things work offline; search, weather, "
+            "photo reading and the AI brain need internet." % suffix,
         )
-    if any(p in lower for p in _WHAT_CAN_YOU_DO):
+    if any(p in lower for p in _WHAT_CAN_YOU_DO) and not re.search(
+            r"\b(caption|poem|sinduwak|sindu|mila|price|plan|"
+            r"liyanna|hadanna|hadala)\b", lower):
         return language.pick(
             lang,
             "මට කරන්න පුළුවන් දේවල්:\n"
@@ -307,6 +315,43 @@ def reply(text, lang=None):
             "thiyanna' kiyala kiyanna.",
             "I don't know your name yet. Tell me: remember my name is ...",
         )
+    if any(p in lower for p in _SONG):
+        # Original short song, text only - never a copyrighted
+        # lyric, and never the teach fallback when API is down.
+        return language.pick(
+            lang,
+            "මමම හදපු පුංචි ගීතයක්:\n"
+            "උදේ හිරු එළිය වැටෙන වෙලාවේ,\n"
+            "හිතේ හීනයක් පිපෙනවා වගේ,\n"
+            "ටිකෙන් ටික යන මේ ගමනේ,\n"
+            "ඔබේ හිනාවයි මගේ එළියේ. 🎵\n"
+            "(මට කටහඬින් ගායනා කරන්න බැහැ, වචන විතරයි.)",
+            "Mama hadapu punchii sinduwak:\n"
+            "Ude hiru eliya watena welawe,\n"
+            "Hithe heenayak pipenawa wage,\n"
+            "Tiken tika yana me gamane,\n"
+            "Oyage hinawai mage eliye. 🎵\n"
+            "(Mata katahadin gayana karanna ba, wachana "
+            "witharai.)",
+            "A little song I made up:\n"
+            "When the morning sunlight falls,\n"
+            "Like a dream blooming in the heart,\n"
+            "Step by step along this road,\n"
+            "Your smile is my light. 🎵\n"
+            "(I can't sing aloud, words only.)",
+        )
+    if "poem" in lower or "kaviyak" in lower or "කවියක්" in lower:
+        return language.pick(
+            lang,
+            "පුංචි කවියක්:\nහිරු නැගෙන උදෑසනේ,\n"
+            "හීනයක් හිතේ පිපේ,\nටිකෙන් ටික යන ගමනේ,\n"
+            "ජය ඔබේ අතේ තිබේ.",
+            "Punchii kaviyak:\nHiru nagena udasane,\n"
+            "Heenayak hithe pipe,\nTiken tika yana gamane,\n"
+            "Jaya oyage athe thibe.",
+            "A little poem:\nAt sunrise, a dream blooms,\n"
+            "Step by step on the road,\nVictory is in "
+            "your hands.")
     if any(p in lower for p in _JOKE):
         return language.pick(
             lang,

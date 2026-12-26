@@ -173,8 +173,8 @@ MATH_SYSTEM = [
     ("model eka mokakda", ["model"], []),
     ("wifi", ["WiFi", "server"], []),
     ("mage wifi eka balanna", ["WiFi", "server"], ["therenne na"]),
-    ("oyage version eka mokakda", ["v1.3"], ["v1.0"]),
-    ("version eka mokakda", ["v1.3"], []),
+    ("oyage version eka mokakda", ["v1.4"], ["v1.0"]),
+    ("version eka mokakda", ["v1.4"], []),
     ("aluth update eka una welawa kiyada", ["update eka une"],
      ["Dan welawa Dubai wala"]),
     ("anthima update eka kawadda", ["update eka une"], []),
@@ -1244,3 +1244,277 @@ class TestProposal3SimHonest(_ScenarioBase):
         self.assertNotIn("offline widihata", reply)
         self.assertNotIn("therenne na", reply)
         self.assertNotIn("pending", reply)
+
+
+class TestDeployStatusAndSelfTest(_ScenarioBase):
+    """IMG_2284: deploy-proof question + invented test phrase."""
+
+    def test_deploy_question_answered_locally(self):
+        reply = respond(
+            "Deploy unama hari kiyala mama danaganne kohomada?")
+        self.assertIn("live", reply)
+        self.assertIn("JARVIS v", reply)
+        self.assertIn("mage ekak test karanna", reply)
+        self.assertNotIn("API eken error", reply)
+        self.assertNotIn("offline widihata", reply)
+        self.assertNotIn("therenne na", reply)
+
+    def test_mage_ekak_test_karanna_runs_self_test(self):
+        reply = respond("Mage ekak test karanna.")
+        self.assertIn("test kala", reply)
+        self.assertIn("online", reply)
+        self.assertIn("Version eka: JARVIS v", reply)
+        self.assertIn("Dubai", reply)
+        self.assertNotIn("API eken error", reply)
+        self.assertNotIn("offline widihata", reply)
+        self.assertNotIn("therenne na", reply)
+
+    def test_self_test_does_not_hijack_other_tests(self):
+        self.assertFalse(
+            commands._is_self_test_request("photo ekak test karanna"))
+        self.assertFalse(
+            commands._is_self_test_request("wifi test karanna"))
+        self.assertTrue(
+            commands._is_deploy_status_request("deploy eka hari da"))
+
+
+class TestInterfaceBugRound5(_ScenarioBase):
+    """oyata mathakada / help offline / photo read-vs-generate /
+    Kali timestamp (interface testing, 2026-12-27)."""
+
+    def test_oyata_mathakada(self):
+        for phrase in ("oyata mathakada", "oyata mathakada?",
+                       "oyata mama mathakada", "mathakada",
+                       "do you remember me"):
+            reply = respond(phrase)
+            self.assertIn("Dulanjan", reply, phrase)
+            self.assertIn("mathakai", reply.lower(), phrase)
+            self.assertNotIn("therenne na", reply, phrase)
+        reply = respond("ඔයාට මතකද")
+        self.assertIn("Dulanjan", reply)
+        self.assertIn("මතකයි", reply)
+
+    def test_help_no_offline_overclaim(self):
+        for phrase in ("udaw", "help", "උදව්"):
+            reply = respond(phrase)
+            self.assertIn("internet", reply.lower(), phrase)
+            self.assertNotIn("ithiri siyalla internet nathuwath",
+                             reply.lower(), phrase)
+            self.assertNotIn("everything else works fully offline",
+                             reply.lower(), phrase)
+            self.assertNotIn("ඉතිරි සියල්ල internet නැතුවත්",
+                             reply, phrase)
+        reply = respond("oya mokakda karanne")
+        self.assertIn("internet one", reply)
+        self.assertNotIn("okkoma internet nathuwath", reply.lower())
+
+    def test_photo_read_vs_generate(self):
+        for phrase in ("photo generate karanna puluwanda",
+                       "image ekak hadanna puluwanda",
+                       "photo edit karanna puluwanda",
+                       "mata photo ekak hadala denna",
+                       "oyata photo ekak hadanna puluwanda"):
+            reply = respond(phrase)
+            self.assertIn("thama ba", reply.lower(), phrase)
+            self.assertIn("kiyawala", reply.lower(), phrase)
+            self.assertNotIn("therenne na", reply, phrase)
+        for phrase in ("oyata photo kiyawanna puluwanda",
+                       "photo ekak balala kiyanna puluwanda",
+                       "photo ekak danna puluwanda"):
+            reply = respond(phrase)
+            self.assertIn("puluwan photo ekak kiyawanna",
+                          reply.lower(), phrase)
+            self.assertIn("generate karanna thama ba",
+                          reply.lower(), phrase)
+        # Feature request still goes the proposal route.
+        self.assertNotIn("thama ba photo/image",
+                         respond("photo tool ekak hadanna").lower())
+
+    def test_kali_timestamp_human(self):
+        job = kali.create_job("ping", "google.com",
+                              request="ping google.com")
+        kali._update(job["id"],
+                     created="2026-12-27T02:15:00+04:00")
+        data = memory._load()
+        data["kali_agent"] = {
+            "name": "kali",
+            "last_seen": "2026-12-26T22:15:00+00:00"}
+        memory._save(data)
+        reply = kali.status_text()
+        self.assertIn("2026-12-27 02:15 (Dubai)", reply)
+        self.assertNotIn("T02:15", reply)
+        self.assertNotIn("+04:00", reply)
+        self.assertNotIn("+00:00", reply)
+
+
+class TestRoundLearnedStatusDiagnose(_ScenarioBase):
+    """Learned vs facts, status overclaim, diagnose internals,
+    wifi raw error, document numbering (2026-12-27)."""
+
+    def test_learned_and_facts_both_listed(self):
+        memory.remember("kamathima kama", "kottu")
+        respond("igena ganna: mage ballage nama = Bruno")
+        for phrase in ("igena gath dewal", "mathaka",
+                       "mage mathaka monawada", "facts balanna"):
+            reply = respond(phrase)
+            self.assertIn("kamathima kama", reply, phrase)
+            self.assertIn("kottu", reply, phrase)
+            self.assertIn("Bruno", reply, phrase)
+            self.assertIn("facts", reply, phrase)
+            self.assertIn("igena gath dewal", reply, phrase)
+
+    def test_status_no_overclaim(self):
+        for phrase in ("status", "status eka kohomada"):
+            reply = respond(phrase)
+            self.assertNotIn("Siyaluma commands", reply, phrase)
+            self.assertIn("internet one", reply, phrase)
+            self.assertIn("fail wenna puluwan", reply, phrase)
+
+    def test_diagnose_no_internals(self):
+        from core import health
+        text = "\n".join(health.diagnose())
+        self.assertIn("Memory: OK", text)
+        for bad in ("app.py", "server.py", "core/commands.py",
+                    "JARVIS_SEARCH", "JARVIS_API_KEY",
+                    "GitHub token", "Errno", "nmcli",
+                    "hardcoded"):
+            self.assertNotIn(bad, text)
+
+    def test_wifi_no_raw_error(self):
+        from core import wifi
+        with mock.patch("core.wifi.subprocess.run",
+                        side_effect=FileNotFoundError(
+                            2, "No such file", "nmcli")):
+            self.assertNotIn("Errno", wifi.status())
+            self.assertNotIn("nmcli", wifi.status())
+            reply = respond("wifi")
+        self.assertIn("WiFi", reply)
+        self.assertIn("server", reply)
+        self.assertNotIn("Errno", reply)
+        self.assertNotIn("nmcli", reply)
+
+    def test_document_numbering(self):
+        for i in range(1, 5):
+            documents.create_document("Doc %d" % i, "content %d" % i)
+        reply = respond("documents balanna")
+        for i in range(1, 5):
+            self.assertIn("#%d Doc %d" % (i, i), reply)
+        self.assertIn("cards walin ankaya", reply)
+        html = (Path(__file__).resolve().parent.parent
+                / "web" / "index.html").read_text()
+        self.assertIn("slice(-3)", html)  # latest 3, in order
+        self.assertIn("'⬇️ #' + d.id", html)  # numbered buttons
+
+
+class TestKeywordHijackEveryday(_ScenarioBase):
+    """kalin/udaw/heta in everyday phrases must not hijack
+    recall/help/weather; song/price must not teach-fallback
+    when the API brain is down (2026-12-27)."""
+
+    def test_kalin_everyday_not_recall_dump(self):
+        respond("welawa kiyada")  # seed history
+        reply = respond(
+            "kalin mata udaw karapu kenata sthuthi kiyanna one")
+        self.assertIn("bohoma sthuthi", reply.lower())
+        self.assertNotIn("Api kalin katha kale", reply)
+        reply = respond("kalin monada une kiyala mata mathaka na")
+        self.assertIn("kalin monada kare", reply.lower())
+        self.assertNotIn("Api kalin katha kale", reply)
+        reply = respond(
+            "kalin api katha karapu wage caption ekak hadanna")
+        self.assertIn("caption", reply.lower())
+        self.assertNotIn("Api kalin katha kale", reply)
+        self.assertNotIn("therenne na", reply.lower())
+        # Genuine recall still works.
+        reply = respond("kalin monada kare")
+        self.assertIn("mathakai", reply.lower())
+
+    def test_udaw_task_not_help_list(self):
+        reply = respond("udaw karala mata sinduwak kiyanna")
+        self.assertIn("sinduwak", reply.lower())
+        self.assertNotIn("me list eka", reply.lower())
+        reply = respond("udaw karanna puluwanda mata poem ekak "
+                        "liyanna")
+        self.assertIn("kaviyak", reply.lower())
+        self.assertNotIn("karanna puluwan dewal", reply.lower())
+        reply = respond("mata udaw one heta plan ekak hadanna")
+        self.assertIn("heta", reply.lower())
+        self.assertNotIn("me list eka", reply.lower())
+        reply = respond("mata udaw karannako meke mila balanna")
+        self.assertIn("milada", reply.lower())
+        self.assertNotIn("me list eka", reply.lower())
+        # Bare help still lists commands.
+        self.assertIn("welawa", respond("udaw").lower())
+        self.assertIn("karanna puluwan dewal",
+                      respond("mata udaw karanna puluwanda").lower())
+
+    def test_heta_everyday_not_weather_or_fallback(self):
+        for phrase in ("heta mata wada thiyenawa",
+                       "heta mama gedara yanawa",
+                       "heta mata salli one"):
+            reply = respond(phrase)
+            self.assertIn("heta", reply.lower(), phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+            self.assertNotIn("weather", reply.lower(), phrase)
+        reply = respond("heta weather nemei, heta plan eka kiyanna")
+        self.assertIn("heta wada", reply.lower())
+        self.assertNotIn("°c", reply.lower())
+        reply = respond("heta udeta mata call karanna")
+        self.assertIn("call karanna ba", reply.lower())
+        reply = respond("kalin wage ada weather kohomada")
+        self.assertIn("weather", reply.lower())
+        self.assertNotIn("kalin wage weather", reply.lower())
+
+    def test_song_and_price_no_teach_fallback(self):
+        for phrase in ("sinduwak kiyanna", "mata sinduwak hadanna",
+                       "song ekak kiyanna"):
+            reply = respond(phrase)
+            self.assertIn("sinduwak", reply.lower(), phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+            self.assertNotIn("ugannanna", reply.lower(), phrase)
+        reply = respond("meka kiyada")
+        self.assertIn("milada", reply.lower())
+        self.assertNotIn("therenne na", reply.lower())
+        # Named item: searched (mock), source shown, no guess.
+        reply = respond("Dubai wala iPhone price eka kiyada")
+        self.assertIn("mock answer", reply.lower())
+        self.assertNotIn("therenne na", reply.lower())
+        reply = respond("phone ekaka mila kiyada")
+        self.assertIn("mock answer", reply.lower())
+
+
+class TestBatchEverydayRequests(_ScenarioBase):
+    """Recipe/exercise/WiFi-password/birthday batch (2026-12-27):
+    ordinary requests must not teach-fallback when API is down."""
+
+    def test_recipe_exercise_birthday(self):
+        for phrase in ("recipe ekak", "mata recipe ekak denna"):
+            reply = respond(phrase)
+            self.assertIn("recipe", reply.lower(), phrase)
+            self.assertIn("biththara", reply.lower(), phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+        for phrase in ("exercise plan",
+                       "mata exercise plan ekak hadanna"):
+            reply = respond(phrase)
+            self.assertIn("exercise plan", reply.lower(), phrase)
+            self.assertIn("push-ups", reply.lower(), phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+            self.assertNotIn("don't understand", reply.lower(), phrase)
+        for phrase in ("mata birthday wish ekak",
+                       "birthday wish ekak hadanna"):
+            reply = respond(phrase)
+            self.assertIn("birthday wish", reply.lower(), phrase)
+            self.assertIn("Suba upandinayak", reply, phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+
+    def test_wifi_password_honest_no_guess(self):
+        for phrase in ("wifi password",
+                       "wifi password eka mokakda"):
+            reply = respond(phrase)
+            self.assertIn("password", reply.lower(), phrase)
+            self.assertTrue(
+                "danne na" in reply.lower()
+                or "don't know" in reply.lower(), phrase)
+            self.assertIn("router", reply.lower(), phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+            self.assertNotIn("don't understand", reply.lower(), phrase)
