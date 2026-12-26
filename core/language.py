@@ -38,6 +38,8 @@ _SINGLISH_WORDS = {
     "amathaka", "satahana", "satahan", "dinaya", "therenne",
     "parissamin", "inna", "hondai", "niyamayi", "niyamai", "adarei",
     "kathawak", "supiri", "sandawak", "rathriyak",
+    "igena", "ugannanna", "uththare", "uththara", "waradi", "gath",
+    "prashnaya", "hari",
 }
 
 

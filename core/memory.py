@@ -7,6 +7,7 @@ one small JSON file on this computer only:
 - facts     ("remember my name is ...")
 - notes
 - reminders (a simple list Dulanjan can add to and tick off)
+- learned   (Q&A Dulanjan taught JARVIS; capped, plain text only)
 - history   (optional; set JARVIS_HISTORY=off to disable)
 
 If the file is corrupted it is backed up and recreated instead of
@@ -18,11 +19,15 @@ cloud disk).
 
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 _MAX_HISTORY = 200
+MAX_LEARNED = 500
+MAX_QUESTION_LEN = 300
+MAX_ANSWER_LEN = 1000
 
 
 def data_dir():
@@ -40,7 +45,8 @@ def memory_file():
 
 
 def _empty():
-    return {"facts": {}, "notes": [], "reminders": [], "history": []}
+    return {"facts": {}, "notes": [], "reminders": [], "history": [],
+            "learned": [], "last_unknown": "", "last_learned": ""}
 
 
 def _load():
@@ -139,6 +145,114 @@ def complete_reminder(index):
         _save(data)
         return item.get("text", "")
     return None
+
+
+# --- learned Q&A (Dulanjan teaches JARVIS) -------------------------------
+# Plain text only, never executed. Capped so memory cannot grow forever.
+
+_STOPWORDS = {
+    "eka", "eke", "ekak", "mata", "oya", "oyata", "mage", "mokakda",
+    "mokadda", "kiyada", "kohomada", "kawadda", "monawada", "the", "a",
+    "an", "is", "are", "what", "when", "where", "who", "how", "do",
+    "does", "මොකක්ද", "කීයද", "කොහොමද", "එක", "මට", "ඔයාට",
+}
+
+
+def normalize(text):
+    """Case/punctuation-insensitive form for matching questions."""
+    cleaned = re.sub(r"[^\w\s\u0d80-\u0dff]", " ", (text or "").lower())
+    return " ".join(cleaned.split())
+
+
+def _tokens(text):
+    return {w for w in normalize(text).split() if w not in _STOPWORDS}
+
+
+def learn(question, answer):
+    """Save a taught Q&A. Returns 'saved', 'updated' or 'full'."""
+    question = (question or "").strip()[:MAX_QUESTION_LEN]
+    answer = (answer or "").strip()[:MAX_ANSWER_LEN]
+    if not question or not answer:
+        return "empty"
+    data = _load()
+    key = normalize(question)
+    for item in data["learned"]:
+        if isinstance(item, dict) and normalize(item.get("q", "")) == key:
+            item["q"] = question
+            item["a"] = answer
+            _save(data)
+            return "updated"
+    if len(data["learned"]) >= MAX_LEARNED:
+        return "full"
+    data["learned"].append(
+        {"q": question, "a": answer,
+         "added": datetime.now().isoformat(timespec="seconds")})
+    _save(data)
+    return "saved"
+
+
+def _match_score(question, text):
+    q_tokens, t_tokens = _tokens(question), _tokens(text)
+    if not q_tokens or not t_tokens:
+        return 0.0
+    if normalize(question) == normalize(text):
+        return 1.0
+    overlap = len(q_tokens & t_tokens)
+    # Most of the taught question's meaningful words must be present.
+    return overlap / float(len(q_tokens))
+
+
+def find_learned(text):
+    """Best taught Q&A for `text` (exact or close variation), or None."""
+    best, best_score = None, 0.0
+    for item in _load()["learned"]:
+        if not isinstance(item, dict):
+            continue
+        score = _match_score(item.get("q", ""), text)
+        if score > best_score:
+            best, best_score = item, score
+    if best is not None and best_score >= 0.6:
+        return dict(best)
+    return None
+
+
+def all_learned():
+    return [dict(i) for i in _load()["learned"] if isinstance(i, dict)]
+
+
+def forget_learned(question):
+    data = _load()
+    match = find_learned(question)
+    if match is None:
+        return None
+    key = normalize(match.get("q", ""))
+    data["learned"] = [
+        i for i in data["learned"]
+        if not (isinstance(i, dict) and normalize(i.get("q", "")) == key)]
+    if normalize(data.get("last_learned", "")) == key:
+        data["last_learned"] = ""
+    _save(data)
+    return match.get("q", "")
+
+
+def set_last_unknown(question):
+    data = _load()
+    data["last_unknown"] = (question or "").strip()[:MAX_QUESTION_LEN]
+    _save(data)
+
+
+def last_unknown():
+    return _load().get("last_unknown", "")
+
+
+def set_last_learned(question):
+    data = _load()
+    data["last_learned"] = (question or "").strip()[:MAX_QUESTION_LEN]
+    _save(data)
+
+
+def last_learned():
+    return _load().get("last_learned", "")
 
 
 # --- history (optional, local only) --------------------------------------

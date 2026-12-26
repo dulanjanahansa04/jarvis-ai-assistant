@@ -252,14 +252,18 @@ def fallback(text, lang=None):
     return language.pick(
         lang,
         "ඒක මට තාම තේරෙන්නේ නැහැ, ඒත් මම ඉගෙන ගන්න ගමන්. "
-        "මේ වගේ දෙයක් අහලා බලන්න: 'වෙලාව කීයද', 'ඔයාට කරන්න "
-        "පුළුවන් දේවල් මොනවද', 'joke එකක් කියන්න'. නැත්නම් "
-        "'උදව්' කියලා type කරන්න.",
+        "මට උගන්නන්න: 'පිළිතුර: <ඔබේ පිළිතුර>' කියලා type කරන්න, "
+        "නැත්නම් 'ඉගෙන ගන්න: ප්‍රශ්නය = පිළිතුර'. මේ වගේ දෙයක් "
+        "අහලා බලන්නත් පුළුවන්: 'වෙලාව කීයද', 'ඔයාට කරන්න "
+        "පුළුවන් දේවල් මොනවද'. නැත්නම් 'උදව්' කියලා type කරන්න.",
         "Eka mata thama therenne na, eth mama igena ganna gaman. "
-        "Me wage deyak ahala balanna: 'welawa kiyada', 'oyata "
-        "karanna puluwan dewal monawada', 'joke ekak kiyanna'. "
-        "Nathnam 'udaw' kiyala type karanna.",
-        "I don't understand that yet, but I'm learning. Try "
-        "asking: 'what time is it', 'what can you do', or 'tell "
-        "me a joke'. Or type 'help'.",
+        "Mata ugannanna: 'uththare: <oyage uththare>' kiyala type "
+        "karanna, nathnam 'igena ganna: prashnaya = uththare'. "
+        "Me wage deyak ahala balannath puluwan: 'welawa kiyada', "
+        "'oyata karanna puluwan dewal monawada'. Nathnam 'udaw' "
+        "kiyala type karanna.",
+        "I don't understand that yet, but I'm learning. Teach me: "
+        "type 'answer: <your answer>', or 'learn: question = "
+        "answer'. You can also try: 'what time is it', 'what can "
+        "you do'. Or type 'help'.",
     )

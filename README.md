@@ -55,6 +55,18 @@ diagnose
 exit
 ```
 
+JARVIS ta ugannannath puluwan:
+```text
+igena ganna: mage ballage nama mokakda = Rocky
+mage ballage nama mokakda
+waradi, hari uththare Bruno
+igena gath dewal
+igena gath eka amathaka karanna: mage ballage nama mokakda
+```
+Eyata therenne nathi deyak ahuwaama, `uththare: <uththare>`
+kiyala ugannanna puluwan. Ugannapu dewal memory file eke
+thiyenne; free cloud restart unoth reset wenna puluwan.
+
 Sinhala akurinuth puluwan: `වෙලාව`, `උදව්`, `මගේ නම මොකක්ද`.
 English walinuth puluwan: `time`, `help`.
 JARVIS uththara denne oya type karapu bhashawenma - bhasha mix

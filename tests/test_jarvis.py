@@ -171,6 +171,52 @@ class TestMemoryNotesReminders(unittest.TestCase):
             os.environ.pop("JARVIS_HISTORY", None)
 
 
+class TestLearning(unittest.TestCase):
+    def test_teach_and_recall_singlish(self):
+        reply = handle(
+            "igena ganna: mage ballage nama mokakda = Rocky kiyana balla")
+        self.assertIn("Igena gaththa", reply)
+        self.assertIn("Rocky kiyana balla",
+                      handle("mage ballage nama mokakda"))
+        # Slight variation still matches (punctuation/extra words).
+        self.assertIn("Rocky kiyana balla",
+                      handle("Mage ballage nama mokakda?? kiyanna"))
+
+    def test_teach_sinhala_script_and_english(self):
+        handle("ඉගෙන ගන්න: මගේ ගම මොකක්ද = හෝමාගම")
+        self.assertIn("හෝමාගම", handle("මගේ ගම මොකක්ද"))
+        handle("learn: what is my favourite colour = blue")
+        self.assertIn("blue", handle("What is my favourite colour?"))
+
+    def test_unknown_then_teach_with_uththare(self):
+        reply = handle("mage sahodarayage nama mokakda")
+        self.assertIn("danne na", reply)
+        self.assertIn("ugannanna", reply)
+        self.assertIn("Igena gaththa", handle("uththare: Nimal"))
+        self.assertIn("Nimal", handle("mage sahodarayage nama mokakda"))
+
+    def test_correction_updates_last_learned(self):
+        handle("igena ganna: mage wayasa kiyada = awurudu 20")
+        self.assertIn("awurudu 20", handle("mage wayasa kiyada"))
+        handle("waradi, hari uththare awurudu 25")
+        self.assertIn("awurudu 25", handle("mage wayasa kiyada"))
+
+    def test_list_and_forget_learned(self):
+        handle("igena ganna: mage gedara koheda = Dubai wala")
+        listing = handle("igena gath dewal")
+        self.assertIn("ugannapu dewal", listing)
+        self.assertIn("Dubai wala", listing)
+        self.assertIn("amathaka kala",
+                      handle("igena gath eka amathaka karanna: "
+                             "mage gedara koheda"))
+        self.assertIn("therenne na", handle("mage gedara koheda"))
+
+    def test_learned_caps_and_lengths(self):
+        self.assertEqual(memory.MAX_LEARNED, 500)
+        reply = handle("igena ganna: " + "x" * 400 + " = y")
+        self.assertIn("diga wadiyi", reply)
+
+
 class TestModelInterface(unittest.TestCase):
     def setUp(self):
         model._cache.clear()

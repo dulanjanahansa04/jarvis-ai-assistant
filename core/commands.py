@@ -26,6 +26,10 @@ HELP = {
   මගේ <දෙය> <අගය> මතක තියන්න - දෙයක් මතක තබා ගන්න
   මගේ <දෙය> මොකක්ද        - මතක තබා ගත් දෙය අහන්න
   මතක                     - මතක තබා ගත් සියල්ල
+  ඉගෙන ගන්න: ප්‍රශ්නය = පිළිතුර - මට අලුත් දෙයක් උගන්නන්න
+  පිළිතුර: <පිළිතුර>        - අන්තිම ප්‍රශ්නයට උගන්නන්න
+  ඉගෙන ගත් දේවල්          - උගන්නපු දේවල් බලන්න
+  ඉගෙන ගත් එක අමතක කරන්න: <ප්‍රශ්නය> - උගන්නපු එකක් අමතක කරන්න
   සටහන <text>             - සටහනක් දාන්න
   සටහන්                    - සටහන් බලන්න
   මතක් කරන්න <text>       - reminder එකක් දාන්න
@@ -44,6 +48,10 @@ HELP = {
   mage <deya> <agaya> mathaka thiyanna - deyak mathaka thiyaganna
   mage <deya> mokakda      - mathaka thiyagath deya ahanna
   mathaka                  - mathaka thiyagath siyalla
+  igena ganna: prashnaya = uththare - mata aluth deyak ugannanna
+  uththare: <uththare>     - anthima prashneta ugannanna
+  igena gath dewal         - ugannapu dewal balanna
+  igena gath eka amathaka karanna: <prashnaya> - ugannapu ekak amathaka karanna
   satahana <text>          - satahanak danna
   satahan                  - satahan balanna
   mathak karanna <text>    - reminder ekak danna
@@ -62,6 +70,10 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   remember my <key> is <value>  - save a fact
   what is my <key>         - recall a saved fact
   facts                    - show everything I remember
+  learn: question = answer - teach me something new
+  answer: <answer>         - teach the last question
+  learned                  - show what you taught me
+  forget learned: <question> - forget a taught answer
   note <text>              - save a note
   notes                    - show saved notes
   remind me <text>         - add a reminder
@@ -111,6 +123,46 @@ def _date_reply(lang):
     return "Today is " + now.strftime("%A, %d %B %Y") + "."
 
 
+def _teach_reply(lang, question, answer):
+    """Save a taught Q&A and confirm in the user's language."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    if len(question) > memory.MAX_QUESTION_LEN or \
+            len(answer) > memory.MAX_ANSWER_LEN:
+        return pick(
+            "ඒක ටිකක් දිග වැඩියි. කෙටියෙන් කියන්න.",
+            "Eka tikak diga wadiyi. Ketiyen kiyanna.",
+            "That's a bit too long. Please keep it shorter.")
+    status = memory.learn(question, answer)
+    if status == "full":
+        return pick(
+            "මම උගන්නපු දේවල් ගොඩක් තියාගෙන ඉන්නවා. එකක් අමතක "
+            "කරලා අලුත් එකක් උගන්නන්න.",
+            "Mama ugannapu dewal godak thiyagena innawa. Ekak "
+            "amathaka karala aluth ekak ugannanna.",
+            "I've learned a lot already. Forget one taught answer "
+            "before teaching a new one.")
+    if status == "empty":
+        return pick(
+            "ප්‍රශ්නයයි පිළිතුරයි දෙකම ඕනේ: 'ඉගෙන ගන්න: "
+            "ප්‍රශ්නය = පිළිතුර'.",
+            "Prashnayai uththarei dekama one: 'igena ganna: "
+            "prashnaya = uththare'.",
+            "I need both: 'learn: question = answer'.")
+    memory.set_last_learned(question)
+    if status == "updated":
+        return pick(
+            "හරි, පිළිතුර update කළා. '%s' ඇහුවොත් මම කියන්නේ: %s"
+            % (question, answer),
+            "Hari, uththare update kala. '%s' ahuwoth mama "
+            "kiyanne: %s" % (question, answer),
+            "Updated. If you ask '%s' I'll say: %s" % (question, answer))
+    return pick(
+        "ඉගෙන ගත්තා! '%s' ඇහුවොත් මම කියන්නේ: %s" % (question, answer),
+        "Igena gaththa! '%s' ahuwoth mama kiyanne: %s"
+        % (question, answer),
+        "Learned it! If you ask '%s' I'll say: %s" % (question, answer))
+
+
 def handle(command):
     """Run one command and return JARVIS's reply. Returns 'EXIT' to quit."""
     text = (command or "").strip()
@@ -132,6 +184,111 @@ def handle(command):
     if lower in {"date", "dinaya", "දිනය", "ada dinaya", "අද දිනය",
                  "ada kawadda"}:
         return _date_reply(lang)
+
+    # --- learning: Dulanjan teaches JARVIS ---
+    match = re.match(
+        r"(?:igena\s*ganna|igenaganna|learn|ඉගෙන\s*ගන්න|"
+        r"meka mathaka thiyaganna|මේක මතක තියාගන්න)"
+        r"\s*[:\-]?\s*(.+?)\s*=\s*(.+)$",
+        text, re.IGNORECASE | re.DOTALL)
+    if match:
+        return _teach_reply(lang, match.group(1).strip(),
+                            match.group(2).strip())
+
+    match = re.match(
+        r"(?:meka mathaka thiyaganna|මේක මතක තියාගන්න)\s*[:\-]\s*(.+)$",
+        text, re.IGNORECASE | re.DOTALL)
+    if match:
+        memory.add_note(match.group(1))
+        return pick("හරි, ඒක සටහනක් විදිහට මතක තියාගත්තා.",
+                    "Hari, eka satahanak widiyata mathaka thiyagaththa.",
+                    "Got it, saved as a note.")
+
+    # Teach the last unknown question directly: "uththare: ..."
+    match = re.match(
+        r"(?:uththare|uththara|answer|පිළිතුර)\s*[:\-]\s*(.+)$",
+        text, re.IGNORECASE | re.DOTALL)
+    if match:
+        question = memory.last_unknown()
+        if not question:
+            return pick(
+                "මොන ප්‍රශ්නයටද? 'ඉගෙන ගන්න: ප්‍රශ්නය = පිළිතුර' "
+                "කියලා කියන්න.",
+                "Mona prashnetada? 'igena ganna: prashnaya = "
+                "uththare' kiyala kiyanna.",
+                "For which question? Say 'learn: question = answer'.")
+        reply = _teach_reply(lang, question, match.group(1).strip())
+        memory.set_last_unknown("")
+        return reply
+
+    # Correction of the last learned answer he heard.
+    match = re.match(
+        r"(?:eka\s+)?waradi\s*[,:\-]?\s*"
+        r"(?:hari\s+(?:uththare|uththara|eka)\s*[:\-]?\s*)?(.+)$",
+        text, re.IGNORECASE | re.DOTALL)
+    if not match:
+        match = re.match(
+            r"වැරදියි\s*[,:\-]?\s*"
+            r"(?:හරි\s+(?:පිළිතුර|එක)\s*[:\-]?\s*)?(.+)$",
+            text, re.DOTALL)
+    if not match:
+        match = re.match(
+            r"(?:that'?s\s+)?wrong\s*[,:\-]?\s*"
+            r"(?:the\s+)?(?:correct\s+)?(?:answer\s+is\s*)?(.+)$",
+            text, re.IGNORECASE | re.DOTALL)
+    if match:
+        question = memory.last_learned() or memory.last_unknown()
+        if not question:
+            return pick(
+                "මොකක්ද වැරදි? 'ඉගෙන ගන්න: ප්‍රශ්නය = පිළිතුර' "
+                "කියලා හරි එක කියන්න.",
+                "Mokakda waradi? 'igena ganna: prashnaya = "
+                "uththare' kiyala hari eka kiyanna.",
+                "What was wrong? Say 'learn: question = answer' "
+                "with the correct answer.")
+        reply = _teach_reply(lang, question, match.group(1).strip())
+        memory.set_last_unknown("")
+        return reply
+
+    if lower in {"igena gath dewal", "igena gaththa dewal",
+                 "ugannapu dewal", "learned", "what have you learned",
+                 "ඉගෙන ගත් දේවල්"}:
+        items = memory.all_learned()
+        if not items:
+            return pick(
+                "ඔබ මට තාම මුකුත් උගන්නලා නැහැ. 'ඉගෙන ගන්න: "
+                "ප්‍රශ්නය = පිළිතුර' කියලා උගන්නන්න.",
+                "Oya mata thama mukuth ugannala na. 'igena ganna: "
+                "prashnaya = uththare' kiyala ugannanna.",
+                "You haven't taught me anything yet. Try 'learn: "
+                "question = answer'.")
+        header = pick("ඔබ මට උගන්නපු දේවල්:\n",
+                      "Oya mata ugannapu dewal:\n",
+                      "What you taught me:\n")
+        return header + "\n".join(
+            "%d. %s = %s" % (i, item.get("q", ""), item.get("a", ""))
+            for i, item in enumerate(items, 1))
+
+    match = re.match(
+        r"(?:igena gath(?:tha)? eka amathaka karanna|"
+        r"forget learned|ඉගෙන ගත් එක අමතක කරන්න)"
+        r"\s*[:\-]?\s*(.+)$",
+        text, re.IGNORECASE | re.DOTALL)
+    if match:
+        forgotten = memory.forget_learned(match.group(1).strip())
+        if forgotten is None:
+            return pick("ඒක මම ඉගෙන ගෙන හිටියේ නැහැ.",
+                        "Eka mama igena gena hitiye na.",
+                        "I hadn't learned that.")
+        return pick("හරි, '%s' අමතක කළා." % forgotten,
+                    "Hari, '%s' amathaka kala." % forgotten,
+                    "Done, I forgot '%s'." % forgotten)
+
+    # --- learned answers: what Dulanjan taught beats guessing ---
+    learned = memory.find_learned(text)
+    if learned:
+        memory.set_last_learned(learned.get("q", ""))
+        return learned.get("a", "")
 
     # --- remember / recall (English, Singlish, Sinhala) ---
     match = re.match(r"remember (?:my )?(.+?) is (.+)", text, re.IGNORECASE)
@@ -159,10 +316,14 @@ def handle(command):
         key = match.group(1).strip()
         value = memory.recall(key)
         if value is None:
+            memory.set_last_unknown(text)
             return pick(
-                "ඔබේ %s මම තාම දන්නේ නැහැ." % key,
-                "Oyage %s mama thama danne na." % key,
-                "I don't know your %s yet." % key.lower())
+                "ඔබේ %s මම තාම දන්නේ නැහැ. මට උගන්නන්න: "
+                "'පිළිතුර: <පිළිතුර>'." % key,
+                "Oyage %s mama thama danne na. Mata ugannanna: "
+                "'uththare: <uththare>'." % key,
+                "I don't know your %s yet. Teach me: "
+                "'answer: <answer>'." % key.lower())
         return pick("ඔබේ %s %s." % (key, value),
                     "Oyage %s %s." % (key, value),
                     "Your %s is %s." % (key.lower(), value))
@@ -366,4 +527,8 @@ def handle(command):
     answer = brain.reply(text, lang)
     if answer:
         return answer
+    if model.current_name() == "rule":
+        # Unknown: remember it so "uththare: ..." can teach it.
+        memory.set_last_unknown(text)
+        return brain.fallback(text, lang)
     return model.generate(text, lang)
