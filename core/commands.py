@@ -490,20 +490,26 @@ def handle(command):
 
     if lower in {"privacy", "pudgalika", "පෞද්ගලිකත්වය"}:
         return pick(
-            "ඔබේ දේවල් ඔබේම device එකේ විතරයි තියෙන්නේ. මම "
-            "telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ, "
-            "camera එකෙන් මුහුණු ගන්නේ නැහැ. ඔබ කියන දේ විතරයි "
+            "මම telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ. "
+            "මුහුණේ/කටහඬේ templates ඔබේ phone browser එකේ විතරයි, "
+            "cloud එකට යන්නේ නැහැ. Voice command audio එක ඔබේ "
+            "server එකේ තේරුම් අරන් මකලා දානවා, save වෙන්නේ නැහැ. "
+            "ඔබ කියන දේ විතරයි "
             "මම මතක තියාගන්නේ. Internet හොයද්දී ප්‍රශ්නයේ "
             "වචන විතරයි search එකට යන්නේ; JARVIS_SEARCH=off "
             "දාලා ඒක නවත්තන්න පුළුවන්.",
-            "Oyage dewal oyagema device eke witharai thiyenne. Mama "
-            "telemetry yawanne na, social media hoyanne na, camera "
-            "eken muhunu ganne na. Oya kiyana de witharai mama "
+            "Mama telemetry yawanne na, social media hoyanne na. "
+            "Muhune/katahade templates oyage phone browser ekema "
+            "witharai, cloud ekata yanne na. Voice command audio "
+            "eka oyage server eke therum aran makala danawa, save "
+            "wenne na. Oya kiyana de witharai mama "
             "mathaka thiyaganne. Internet hoyaddi prashnaye "
             "wachana witharai search ekata yanne; "
             "JARVIS_SEARCH=off dala eka nawaththanna puluwan.",
-            "Your data stays on your own device. No telemetry, no "
-            "social-media searching, no face capture. I only "
+            "No telemetry, no social-media searching. Face/voice "
+            "templates stay only in your phone browser, never sent "
+            "to the cloud. Voice command audio is transcribed on "
+            "your own server and not stored. I only "
             "remember what you tell me to remember. Internet "
             "search sends only your question words; set "
             "JARVIS_SEARCH=off to disable it.")
@@ -599,20 +605,26 @@ def handle(command):
                     "Self-check:\n") + "\n".join("- " + l for l in lines)
     if "privacy" in lower or "පෞද්ගලික" in lower:
         return pick(
-            "ඔබේ දේවල් ඔබේම device එකේ විතරයි තියෙන්නේ. මම "
-            "telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ, "
-            "camera එකෙන් මුහුණු ගන්නේ නැහැ. ඔබ කියන දේ විතරයි "
+            "මම telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ. "
+            "මුහුණේ/කටහඬේ templates ඔබේ phone browser එකේ විතරයි, "
+            "cloud එකට යන්නේ නැහැ. Voice command audio එක ඔබේ "
+            "server එකේ තේරුම් අරන් මකලා දානවා, save වෙන්නේ නැහැ. "
+            "ඔබ කියන දේ විතරයි "
             "මම මතක තියාගන්නේ. Internet හොයද්දී ප්‍රශ්නයේ "
             "වචන විතරයි search එකට යන්නේ; JARVIS_SEARCH=off "
             "දාලා ඒක නවත්තන්න පුළුවන්.",
-            "Oyage dewal oyagema device eke witharai thiyenne. Mama "
-            "telemetry yawanne na, social media hoyanne na, camera "
-            "eken muhunu ganne na. Oya kiyana de witharai mama "
+            "Mama telemetry yawanne na, social media hoyanne na. "
+            "Muhune/katahade templates oyage phone browser ekema "
+            "witharai, cloud ekata yanne na. Voice command audio "
+            "eka oyage server eke therum aran makala danawa, save "
+            "wenne na. Oya kiyana de witharai mama "
             "mathaka thiyaganne. Internet hoyaddi prashnaye "
             "wachana witharai search ekata yanne; "
             "JARVIS_SEARCH=off dala eka nawaththanna puluwan.",
-            "Your data stays on your own device. No telemetry, no "
-            "social-media searching, no face capture. I only "
+            "No telemetry, no social-media searching. Face/voice "
+            "templates stay only in your phone browser, never sent "
+            "to the cloud. Voice command audio is transcribed on "
+            "your own server and not stored. I only "
             "remember what you tell me to remember. Internet "
             "search sends only your question words; set "
             "JARVIS_SEARCH=off to disable it.")

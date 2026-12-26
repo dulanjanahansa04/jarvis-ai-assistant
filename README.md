@@ -7,7 +7,9 @@ model download ekak nathuwath wada karanawa.**
 ## Mulimma meka danna (wadagath tika)
 
 - JARVIS oyage dewal pitata yawanne na. Telemetry na, social media
-  hoyanne na, camera eken muhunu ganne na. Privacy mulinma.
+  hoyanne na. Face/voice templates oyage phone browser ekema witharai,
+  cloud ekata yanne na. Voice command audio eka oyage server eke
+  therum aran makala danawa. Privacy mulinma.
 - Password, API key, token kawadawath chat ekata ewanna epa, code
   eke danna epa, GitHub ekata danna epa. Ewa environment variable
   widihata witharai danna one.

@@ -93,7 +93,18 @@ def diagnose():
         from core import stt, tts
         report.append("Voice in (STT): %s"
                       % (stt.available_engine() or "not installed (optional)"))
-        report.append("Voice out (TTS): %s" % tts.available_engine())
+        engine = tts.available_engine()
+        if engine.startswith("not installed"):
+            report.append(
+                "Voice out: browser voice reply thiyenawa "
+                "(Voice reply toggle eken on karanna; default off). "
+                "Server TTS optional, install karala na - "
+                "eka prashnayak newei")
+        else:
+            report.append(
+                "Voice out: browser voice reply thiyenawa "
+                "(Voice reply toggle, default off); server TTS: %s"
+                % engine)
     except Exception as exc:  # noqa: BLE001
         report.append("Voice: PROBLEM (%s) - text still works" % exc)
 
@@ -103,5 +114,10 @@ def diagnose():
                 "core/memory.py", "core/language.py"):
         report.append("%s: %s" % (rel, "OK" if (root / rel).exists()
                                   else "MISSING"))
-    report.append("Privacy: local-first, no telemetry, no face capture")
+    report.append(
+        "Privacy: no telemetry. Face/voice templates oyage phone "
+        "browser ekema witharai, cloud ekata yanne na. Command "
+        "audio oyage server eke therum aran makala danawa, save "
+        "wenne na. Search prashna witharai search sources walata "
+        "yanne")
     return report

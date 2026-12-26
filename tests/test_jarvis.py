@@ -121,7 +121,7 @@ class TestSmallTalkAndFuzzy(unittest.TestCase):
         self.assertTrue(handle("mage reminders balanna"))
         self.assertTrue(handle("satahan tika balanna"))
         self.assertIn("check", handle("diagnose ekak karanna"))
-        self.assertIn("device", handle("privacy eka kohomada"))
+        self.assertIn("templates", handle("privacy eka kohomada"))
         self.assertIn("model", handle("model eka mokakda").lower())
         self.assertIn("Mata karanna puluwan", handle("udawwak denna"))
 
