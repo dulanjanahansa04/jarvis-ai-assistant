@@ -86,8 +86,12 @@ def system_prompt(lang):
         "approval card; nothing is applied until he taps Approve "
         "(or says 'proposal <number> allow karanna'). Never claim "
         "you added, installed or applied anything before his "
-        "approval, and never ask him for a permission link/code - "
-        "the approval card in the JARVIS page is the permission. "
+        "approval, and never ask him for a permission link/code. "
+        "The green approval card sits directly above the message "
+        "box, and saying 'proposal <number> allow karanna' in chat "
+        "also approves it for real - never tell him the card is "
+        "somewhere vague, never say he must tap the card, and "
+        "never claim chat approval does not work. "
     )
     if lang == SINHALA:
         return base + (

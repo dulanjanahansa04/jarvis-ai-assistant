@@ -8,6 +8,7 @@ No network, no API key and no model download needed.
 
 import json
 import os
+import pathlib
 import sys
 import tempfile
 import threading
@@ -923,6 +924,31 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertIn("apply une na", reply)
         self.assertEqual(proposals.get_proposal(1)["status"],
                          "approved_awaiting_token")
+
+    def test_chat_approve_exact_screenshot_phrase(self):
+        # 2026-12-26 screenshot: "Proposal 1 allow karanna." with
+        # trailing period fell through to Gemini, which told him
+        # to tap a card he could not see. It must approve for real.
+        self._make()
+        reply = handle("Proposal 1 allow karanna.")
+        self.assertIn("approve kala", reply)
+        self.assertEqual(proposals.get_proposal(1)["status"],
+                         "approved_awaiting_token")
+        # Variants: # sign, "eka", trailing !, reject with period.
+        self._make()
+        self.assertIn("reject kala", handle("Proposal #2 eka epa."))
+        self.assertEqual(proposals.get_proposal(2)["status"],
+                         "rejected")
+        self.assertIn("#1", handle("proposals balanna."))
+        # Card lives in a fixed box above the message input and
+        # is rebuilt (not shown-once) on every load.
+        html = pathlib.Path("web/index.html").read_text(
+            encoding="utf-8")
+        self.assertIn('<div id="proposals"></div>', html)
+        self.assertLess(html.index('id="proposals"'),
+                        html.index('id="form"'))
+        self.assertIn("proposalsBox.innerHTML = ''", html)
+        self.assertNotIn("shownProposals", html)
 
     def test_approve_with_token_commits_to_github(self):
         self._make()

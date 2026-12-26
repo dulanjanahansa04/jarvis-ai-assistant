@@ -542,21 +542,29 @@ def handle(command):
         return _history_recall_reply(lang)
 
     # --- self-update proposals: JARVIS proposes, Dulanjan approves ---
-    if lower in {"proposals", "proposals balanna",
-                 "proposal balanna", "proposals බලන්න",
-                 "show proposals", "pending proposals"}:
+    # Normalize trailing punctuation: Dulanjan typed "Proposal 1
+    # allow karanna." (2026-12-26 screenshot) and the period broke
+    # the $-anchored match, so Gemini answered instead of the
+    # approval actually running. Chat approve must always work.
+    cmd = lower.strip().strip(".!?…").strip()
+    if cmd in {"proposals", "proposals balanna",
+               "proposal balanna", "proposals බලන්න",
+               "show proposals", "pending proposals"}:
         return _proposals_list_reply(lang)
     match = re.match(
-        r"proposal\s+(\d+)\s+(?:allow karanna|allow|approve|"
-        r"approve karanna|hari|ow|අනුමත කරන්න)$", lower)
+        r"proposal\s+#?(\d+)(?:\s+eka)?\s+(?:allow karanna|"
+        r"allow|approve|approve karanna|hari|ow|අනුමත කරන්න)$",
+        cmd)
     if match:
         return proposals.approve_proposal(int(match.group(1)), lang)
     match = re.match(
-        r"proposal\s+(\d+)\s+(?:epa|reject|reject karanna|"
-        r"cancel karanna|එපා)$", lower)
+        r"proposal\s+#?(\d+)(?:\s+eka)?\s+(?:epa|reject|"
+        r"reject karanna|cancel karanna|එපා)$", cmd)
     if match:
         return proposals.reject_proposal(int(match.group(1)), lang)
-    match = re.match(r"proposal\s+(\d+)\s+(?:balanna|බලන්න)?$", lower)
+    match = re.match(
+        r"proposal\s+#?(\d+)(?:\s+eka)?\s*(?:balanna|බලන්න)?$",
+        cmd)
     if match:
         proposal = proposals.get_proposal(int(match.group(1)))
         if proposal is None:

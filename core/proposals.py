@@ -527,7 +527,8 @@ def summary_text(proposal, lang=language.SINGLISH):
                       for f in proposal.get("files", []))
     return pick(
         "Proposal #%d හැදුවා: %s\n%s\nFiles: %s\nRisks: %s\n"
-        "මම තාම මුකුත් apply කළේ නැහැ. Page එකේ card එක බලලා "
+        "මම තාම මුකුත් apply කළේ නැහැ. Type කරන තැනට උඩින් "
+        "තියෙන කොළ පාට card එක බලලා "
         "Approve ✅ හරි Reject ❌ හරි ඔබන්න, නැත්නම් 'proposal "
         "%d allow karanna' / 'proposal %d epa' කියන්න."
         % (proposal["id"], proposal["title"],
@@ -535,7 +536,8 @@ def summary_text(proposal, lang=language.SINGLISH):
            proposal.get("risks") or "-", proposal["id"],
            proposal["id"]),
         "Proposal #%d haduwa: %s\n%s\nFiles: %s\nRisks: %s\n"
-        "Mama thama mukuth apply kale na. Page eke card eka balala "
+        "Mama thama mukuth apply kale na. Type karana thanata "
+        "udin thiyena kola paata card eka balala "
         "Approve ✅ hari Reject ❌ hari obanna, nathnam 'proposal "
         "%d allow karanna' / 'proposal %d epa' kiyanna."
         % (proposal["id"], proposal["title"],
@@ -543,7 +545,8 @@ def summary_text(proposal, lang=language.SINGLISH):
            proposal.get("risks") or "-", proposal["id"],
            proposal["id"]),
         "Created proposal #%d: %s\n%s\nFiles: %s\nRisks: %s\n"
-        "Nothing is applied yet. Review the card on the page and "
+        "Nothing is applied yet. Review the green card directly "
+        "above the message box and "
         "tap Approve ✅ or Reject ❌, or say 'proposal %d allow "
         "karanna' / 'proposal %d epa'."
         % (proposal["id"], proposal["title"],
