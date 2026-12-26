@@ -4,11 +4,13 @@ Live bug 2026-12-26 (IMG_2278): Dulanjan asked "Oyage version
 eka mokakda?" and the Gemini brain invented "JARVIS v1.0".
 Version questions are now answered locally from here, and the
 system prompt carries this exact version with a never-invent
-rule. Bump VERSION + UPDATED on every shipped stage.
+rule. IMPORTANT: bump VERSION + UPDATED on EVERY release/
+deploy (even a small fix), or the update-time answer goes stale
+(interface test 2026-12-26 flagged exactly that).
 """
 
 VERSION = "1.3"
-UPDATED = "2026-12-26 22:37 Asia/Dubai"
+UPDATED = "2026-12-26 22:47 Asia/Dubai"
 STAGES = (
     "Stage 1 tools (search/weather/time/memory/reminders/proposal)",
     "Stage 2 documents (hadala download karanna)",

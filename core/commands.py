@@ -7,6 +7,7 @@ Language lock: the reply language mirrors the user's language
 
 import re
 import socket
+from datetime import timedelta
 import webbrowser
 
 from core import (brain, clock, health, language, memory, model,
@@ -174,8 +175,19 @@ def _place_time_reply(lang):
         % (clock.place(lang), shown, clock.place(lang)))
 
 
-def _date_reply(lang):
-    now = clock.now()
+def _date_reply(lang, offset_days=0):
+    now = clock.now() + timedelta(days=offset_days)
+    if offset_days == 1:
+        if lang == language.SINHALA:
+            return "හෙට %s වල %s, %s." % (clock.place(lang),
+                                         _DAYS_SI[now.weekday()],
+                                         now.strftime("%Y-%m-%d"))
+        if lang == language.SINGLISH:
+            return "Heta %s wala %s, %s." % (clock.place(lang),
+                                              _DAYS_SINGLISH[now.weekday()],
+                                              now.strftime("%Y-%m-%d"))
+        return "Tomorrow in %s is %s." % (
+            clock.place(lang), now.strftime("%A, %d %B %Y"))
     if lang == language.SINHALA:
         return "අද %s වල %s, %s." % (clock.place(lang),
                                      _DAYS_SI[now.weekday()],
@@ -219,12 +231,17 @@ def _fact_lookup(key):
         fact_words = set(re.findall(r"[a-z0-9]+", fact_key))
         if fact_words and fact_words <= words:
             return fact_key, facts[fact_key]
+    if lower in ("name", "nama"):
+        # JARVIS is Dulanjan's own assistant: his name is known
+        # even before he teaches it as a fact (interface test
+        # 2026-12-26: "mage nama mokakda" -> "danne na").
+        return cleaned, "Dulanjan"
     return cleaned, None
 
 
 _WEATHER_FILLER = {
     "mata", "kiyanna", "kiyanne", "puluwanda", "ada", "dan",
-    "heta", "please", "tell", "me", "what", "is", "the",
+    "heta", "please", "tell", "me", "what", "is", "the", "mage", "gama", "gedara",
     "how", "in", "at", "eka", "eke",
 }
 
@@ -243,8 +260,21 @@ def _weather_city(text, lower):
         return None
     if not any(w in lower for w in ("weather", "kalagunaya",
                                      "කාලගුණ", "wassa wadinawa",
-                                     "wassa wadina", "වැස්ස")):
+                                     "wassa wadina", "වැස්ස",
+                                     "rasne", "temperature")):
         return None
+    # "Colombo wala wassa wadinawada" / "Dubai wala temperature
+    # eka kiyada" - city before wala, no weather word after it.
+    match = re.search(r"^([A-Za-z][A-Za-z .'-]*?)\s+wala\b",
+                      text, re.IGNORECASE)
+    if match and any(w in lower for w in ("wassa", "rasne",
+                                           "temperature")):
+        words = [w for w in match.group(1).strip().split()
+                 if w.lower() not in _WEATHER_FILLER]
+        if words and " ".join(words).lower() not in (
+                "mage gama", "mage gedara"):
+            return " ".join(words[-3:])
+        return weather.default_city()
     match = re.search(
         r"([A-Za-z][A-Za-z .'-]*?)\s+wala\b[^?]*"
         r"(?:weather|kalagunaya)", text, re.IGNORECASE)
@@ -283,6 +313,41 @@ def _num(value):
     return str(int(round(number)))
 
 
+_CONDITION_SINGLISH = {
+    "clear sky": "ahasa pahadili", "clear": "ahasa pahadili",
+    "sunny": "awwa thiyenawa", "mainly clear": "godak durata pahadili",
+    "partly cloudy": "tikak walaakul", "cloudy": "walaakul",
+    "overcast": "walaakul pirila", "fog": "meeduma",
+    "mist": "meeduma", "light drizzle": "podi podi wassa",
+    "drizzle": "podi wassa", "heavy drizzle": "thada podi wassa",
+    "light rain": "podi wassak", "rain": "wassa",
+    "heavy rain": "thada wassa",
+    "light rain showers": "podi wassa wahinawa",
+    "rain showers": "wassa wahinawa",
+    "heavy rain showers": "thada wassa wahinawa",
+    "thunderstorm": "guguranawa, wassa",
+    "patchy rain nearby": "thanin thana wassa",
+    "patchy rain possible": "thanin thana wassa enna puluwan",
+}
+_CONDITION_SINHALA = {
+    "clear sky": "අහස පැහැදිලියි", "clear": "අහස පැහැදිලියි",
+    "sunny": "අව්ව තියෙනවා", "mainly clear": "ගොඩක් දුරට පැහැදිලියි",
+    "partly cloudy": "ටිකක් වලාකුළු", "cloudy": "වලාකුළු",
+    "overcast": "වලාකුළු පිරිලා", "fog": "මීදුම", "mist": "මීදුම",
+    "light rain": "පොඩි වැස්සක්", "rain": "වැස්ස",
+    "heavy rain": "තද වැස්ස", "thunderstorm": "ගුගුරනවා, වැස්ස",
+}
+
+
+def _condition_text(lang, condition):
+    key = str(condition or "").strip().lower()
+    if lang == language.SINGLISH:
+        return _CONDITION_SINGLISH.get(key, condition)
+    if lang == language.SINHALA:
+        return _CONDITION_SINHALA.get(key, condition)
+    return condition
+
+
 def _weather_reply(lang, city, tomorrow=False):
     """Live weather (Open-Meteo, wttr.in fallback), honest failure.
 
@@ -311,7 +376,7 @@ def _weather_reply(lang, city, tomorrow=False):
     if temp is not None:
         parts.append("%s°C" % temp)
     if result.get("condition"):
-        parts.append(result["condition"])
+        parts.append(_condition_text(lang, result["condition"]))
     feels = _num(result.get("feels_like_c"))
     humidity = _num(result.get("humidity_percent"))
     wind = _num(result.get("wind_kmh"))
@@ -834,6 +899,8 @@ def _proposals_list_reply(lang):
         lines.append("#%d [%s] %s" % (item.get("id"),
                                       item.get("status"),
                                       item.get("title", "")))
+    if not any(i.get("status") == "pending" for i in items):
+        return header + "\n".join(lines)
     footer = pick(
         "\nPending එකක් බලන්න page එකේ card එක බලන්න, නැත්නම් "
         "'proposal <අංකය> allow karanna' / 'proposal <අංකය> epa' "
@@ -1038,6 +1105,128 @@ def _looks_like_question(text):
     return any(w in lower for w in _QUESTION_WORDS)
 
 
+_TRANSLATIONS = {
+    "ayubowan": ("ආයුබෝවන්", "hello / welcome"),
+    "hello": ("ආයුබෝවන්", "hello"),
+    "hi": ("හායි", "hi"),
+    "sthuthi": ("ස්තුතියි", "thank you"),
+    "thank you": ("ස්තුතියි", "thank you"),
+    "good morning": ("සුබ උදෑසනක්", "good morning"),
+    "suba udasanak": ("සුබ උදෑසනක්", "good morning"),
+    "good night": ("සුබ රාත්‍රියක්", "good night"),
+    "parissamin inna": ("පරිස්සමින් ඉන්න", "take care / stay safe"),
+    "kohomada": ("කොහොමද", "how are you"),
+    "how are you": ("කොහොමද", "how are you"),
+    "bye": ("ආයුබෝවන්, පරිස්සමින් ඉන්න", "goodbye"),
+}
+
+
+def _translation_reply(lang, text, lower):
+    """Common phrase translation, before greeting/thanks hijack."""
+    if not any(w in lower for w in ("translate", "english walin",
+                                     "sinhala walin", "meaning",
+                                     "kiyane kohomada",
+                                     "kiyane mokakda")):
+        return None
+    quoted = re.search(r"['\"]([^'\"]+)['\"]", text)
+    phrase = quoted.group(1).strip().lower() if quoted else None
+    if not phrase:
+        for key in sorted(_TRANSLATIONS, key=len, reverse=True):
+            if key in lower:
+                phrase = key
+                break
+    if not phrase or phrase not in _TRANSLATIONS:
+        return language.pick(
+            lang, "ඒ වචනයේ තේරුම මම තාම දන්නේ නැහැ.",
+            "E wachanaye theruma mama thama danne na.",
+            "I don't know that translation yet.")
+    si, en = _TRANSLATIONS[phrase]
+    if "english" in lower or "meaning" in lower:
+        return "'%s' english walin: %s." % (phrase, en)
+    singlish = {"ayubowan": "ayubowan", "sthuthi": "sthuthi",
+                "suba udasanak": "suba udasanak",
+                "parissamin inna": "parissamin inna",
+                "kohomada": "kohomada"}.get(phrase)
+    if singlish:
+        return "'%s' sinhala walin: %s (%s)." % (phrase, si, singlish)
+    return "'%s' sinhala walin: %s." % (phrase, si)
+
+
+def _personal_reply(lang, lower):
+    """Questions about Dulanjan himself - facts/defaults, no search."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    if lower.strip(".!? ") in ("mama kawda", "who am i",
+                                "oyata mata mathakada"):
+        return pick("ඔබ Dulanjan, මගේ අයිතිකරු. මට ඔබව මතකයි.",
+                    "Oya Dulanjan, mage aithikaru. Mata oyawa mathakai.",
+                    "You are Dulanjan, my owner. I remember you.")
+    if "mama inne koheda" in lower or "mama koheda inne" in lower:
+        _, city = _fact_lookup("city")
+        place = city or "Dubai"
+        return pick("ඔබ ඉන්නේ %s වල." % place,
+                    "Oya inne %s wala." % place,
+                    "You are in %s." % place)
+    if "mama wada karanne koheda" in lower or \
+            "mama wada karana thana" in lower:
+        for key in ("wada karana thana", "job", "workplace"):
+            _, value = _fact_lookup(key)
+            if value:
+                return pick("ඔබ වැඩ කරන්නේ %s." % value,
+                            "Oya wada karanne %s." % value,
+                            "You work at %s." % value)
+        return pick("ඔබ වැඩ කරන තැන මම තාම දන්නේ නැහැ.",
+                    "Oya wada karana thana mama thama danne na.",
+                    "I don't know where you work yet.")
+    return None
+
+
+def _followup_reply(lang, lower):
+    """Vague follow-ups: repeat/explain last reply, ack confusion."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    if any(p in lower for p in ("ayeth kiyanna", "ayeth kiyannako",
+                                 "repeat", "thawa wisthara")):
+        history = memory.all_history()
+        for turn in reversed(history):
+            reply = str(turn.get("jarvis", "")).strip()
+            if reply and not reply.startswith(
+                    ("Hari, ayeth kiyannam", "හරි, ආයෙත් කියන්නම්",
+                     "Sure, again")):
+                return pick("හරි, ආයෙත් කියන්නම්:\n%s" % reply,
+                            "Hari, ayeth kiyannam:\n%s" % reply,
+                            "Sure, again:\n%s" % reply)
+        return pick("ආයෙත් කියන්න දෙයක් තාම නැහැ.",
+                    "Ayeth kiyanna deyak thama na.",
+                    "There is nothing to repeat yet.")
+    if any(p in lower for p in ("mata therune na", "therune na",
+                                 "pahadili karanna", "slow wa")):
+        return pick(
+            "කමක් නැහැ. මම සරලව කියන්නම්: මොකක්ද තේරුණේ නැත්තේ "
+            "කියලා කියන්න, නැත්නම් 'උදව්' කියලා බලන්න.",
+            "Kamak na. Mama saralawa kiyannam: mokakda therune "
+            "naththe kiyala kiyanna, nathnam 'udaw' kiyala balanna.",
+            "No problem. Tell me which part was unclear and "
+            "I'll explain it simply.")
+    if "photo hadanna puluwanda" in lower or \
+            "photo ekak hadanna puluwanda" in lower:
+        return pick(
+            "තාම බැහැ. Photo tool එකක් ඕනේ නම් 'photo tool එකක් "
+            "හදන්න' කියන්න, මම proposal එකක් හදලා ඔබේ approval "
+            "එකට පෙන්වන්නම්.",
+            "Thama ba. Photo tool ekak one nam 'photo tool ekak "
+            "hadanna' kiyanna, mama proposal ekak hadala oyage "
+            "approval ekata pennannam.",
+            "Not yet. Say 'photo tool ekak hadanna' and I'll "
+            "make a proposal for your approval.")
+    if lower.strip(".!? ") in ("mata aluth feature ekak one",
+                                "aluth feature ekak one"):
+        return pick("හරි, මොන feature එකද ඕනේ? කියන්න, මම "
+                    "proposal එකක් හදන්නම්.",
+                    "Hari, mona feature ekada one? Kiyanna, mama "
+                    "proposal ekak hadannam.",
+                    "Okay, which feature do you want? Tell me and "
+                    "I'll make a proposal.")
+    return None
+
 
 def handle(command):
     """Run one command and return JARVIS's reply. Returns 'EXIT' to quit."""
@@ -1070,6 +1259,16 @@ def handle(command):
             "oyage phone eke WiFi eka mata balanna ba.)" % result,
             "WiFi status:\n%s\n(This is the server's WiFi; I "
             "can't see your phone's WiFi.)" % result)
+
+    reply = _translation_reply(lang, text, lower)
+    if reply:
+        return reply
+    reply = _personal_reply(lang, lower)
+    if reply:
+        return reply
+    reply = _followup_reply(lang, lower)
+    if reply:
+        return reply
 
     # --- learning: Dulanjan teaches JARVIS ---
     match = re.match(
@@ -1106,6 +1305,34 @@ def handle(command):
         reply = _teach_reply(lang, question, match.group(1).strip())
         memory.set_last_unknown("")
         return reply
+
+    # Fact correction: "eka waradi, mage kamathima kama burger"
+    # updates the FACT, not whatever question was last unknown.
+    match = re.match(
+        r"(?:eka\s+)?waradi\s*[,\-]?\s*mage\s+(.+?)\s+(.+)$",
+        text, re.IGNORECASE)
+    if match:
+        key = re.sub(r"\s+eka$", "", match.group(1).strip(),
+                     flags=re.IGNORECASE)
+        value = match.group(2).strip()
+        memory.remember(key, value)
+        return pick("හරි, හදාගත්තා. ඔබේ %s %s." % (key, value),
+                    "Hari, hadagaththa. Oyage %s %s." % (key, value),
+                    "Fixed. Your %s is %s." % (key.lower(), value))
+    match = re.match(
+        r"mage\s+(.+?)\s+.+?\s+nemei\s*[,\-]?\s*(.+)$",
+        text, re.IGNORECASE)
+    if match:
+        key = re.sub(r"\s+eka$", "", match.group(1).strip(),
+                     flags=re.IGNORECASE)
+        value = match.group(2).strip()
+        memory.remember(key, value)
+        if key.lower() in ("nama", "name"):
+            memory.remember("name", value)
+            memory.remember("nama", value)
+        return pick("හරි, හදාගත්තා. ඔබේ %s %s." % (key, value),
+                    "Hari, hadagaththa. Oyage %s %s." % (key, value),
+                    "Fixed. Your %s is %s." % (key.lower(), value))
 
     # Correction of the last learned answer he heard.
     match = re.match(
@@ -1210,6 +1437,10 @@ def handle(command):
     # approval actually running. Chat approve must always work.
     cmd = lower.strip().strip(".!?…").strip()
     cmd = cmd.replace("balannako", "balanna")
+    cmd = cmd.replace("penwanna", "balanna")
+    cmd = re.sub(r"^mage\s+(documents|actions|proposals|"
+                 r"satahan)(\s+monawada)?$", r"\1 balanna", cmd)
+    cmd = cmd.replace("allow කරන්න", "allow karanna")
     if cmd in {"proposals", "proposals balanna",
                "proposal balanna", "proposals බලන්න",
                "show proposals", "pending proposals"}:
@@ -1234,8 +1465,7 @@ def handle(command):
             return pick("ඒ අංකයේ proposal එකක් නැහැ.",
                         "E ankaye proposal ekak na.",
                         "There is no proposal with that number.")
-        return proposals.summary_text(proposal, lang) + \
-            "\nStatus: %s" % proposal.get("status")
+        return proposals.summary_text(proposal, lang)
     match = re.match(
         r"(?:proposal ekak hadanna|proposal hadanna|"
         r"make a proposal|proposal එකක් හදන්න)"
@@ -1246,7 +1476,8 @@ def handle(command):
     # --- Kali agent jobs: approval card first, agent runs later ---
     if cmd in {"kali", "kali jobs", "kali jobs balanna",
                "kali status", "kali agent", "kali jobs බලන්න",
-               "show kali jobs"}:
+               "show kali jobs", "kali status eka kohomada",
+               "kali agent online da", "kali online da"}:
         return kali.status_text(lang)
     match = re.match(
         r"kali job\s+#?(\d+)(?:\s+eka)?\s+(?:allow karanna|"
@@ -1303,25 +1534,41 @@ def handle(command):
 
     # Kali ping asked in chat: create a PENDING job (approval
     # card first, agent runs it later) even with no API brain.
+    kali_tool = None
+    kali_target = ""
     match = re.match(
-        r"(?:kali eken\s+)?([a-z0-9][a-z0-9.\-]*\.[a-z]{2,})"
-        r"\s+ping karanna$", cmd)
+        r"(?:kali eken\s+)?([a-z0-9][a-z0-9.\-]*\.[a-z]{2,}|"
+        r"\d{1,3}(?:\.\d{1,3}){3})\s+ping karanna$", cmd)
+    if match:
+        kali_tool, kali_target = "ping", match.group(1)
+    if not kali_tool:
+        match = re.match(
+            r"(?:kali eken\s+)?([a-z0-9][a-z0-9.\-]*\.[a-z]{2,})"
+            r"\s+(?:dns(?:\s+lookup)?\s+(?:balanna|karanna)|"
+            r"dns balanna)$", cmd)
+        if match:
+            kali_tool, kali_target = "dns_lookup", match.group(1)
+    if not kali_tool and cmd in (
+            "kali eken system_info karanna", "kali system_info",
+            "kali system info balanna"):
+        kali_tool = "system_info"
+    match = kali_tool
     if match:
         try:
-            job = kali.create_job("ping", match.group(1),
+            job = kali.create_job(kali_tool, kali_target,
                                   request=text)
         except kali.KaliError as exc:
             return str(exc)
         return pick(
-            "Kali job #%d හැදුවා: %s ping කරන්න. Approval card "
-            "එක approve කළාම, Kali agent එක online නම් run "
-            "වෙනවා." % (job["id"], match.group(1)),
-            "Kali job #%d haduwa: %s ping karanna. Approval card "
-            "eka approve kalama, Kali agent eka online nam run "
-            "wenawa." % (job["id"], match.group(1)),
-            "Created Kali job #%d: ping %s. Approve the card and "
+            "Kali job #%d හැදුවා: %s %s. Approval card එක approve "
+            "කළාම, Kali agent එක online නම් run වෙනවා."
+            % (job["id"], kali_tool, kali_target),
+            "Kali job #%d haduwa: %s %s. Approval card eka "
+            "approve kalama, Kali agent eka online nam run wenawa."
+            % (job["id"], kali_tool, kali_target),
+            "Created Kali job #%d: %s %s. Approve the card and "
             "it runs when the Kali agent is online."
-            % (job["id"], match.group(1)))
+            % (job["id"], kali_tool, kali_target))
     if "wifi" in lower and any(
             w in lower for w in ("balanna", "status", "kohomada",
                                  "check")):
@@ -1368,6 +1615,10 @@ def handle(command):
         match = re.match(r"mage (.+?) eka (.+?) mathaka thiyanna$",
                          text, re.IGNORECASE)
     if not match:
+        match = re.match(
+            r"mage (.+? thana) (.+?) mathaka thiyanna$",
+            text, re.IGNORECASE)
+    if not match:
         match = re.match(r"mage (.+?) (.+?) mathaka thiyanna$", text,
                          re.IGNORECASE)
     if not match:
@@ -1384,6 +1635,7 @@ def handle(command):
     # "mage <fact> kawadda/kiyada/mokakda?" is fact recall, NOT
     # the date/time intent - it must win over the fuzzy "kawadda"
     # date match below (live bug 2026-12-26: gym time -> date).
+    text = text.replace("නම", "nama")
     match = re.match(
         r"(?:what is|when is|what time is) my (.+?)\??$",
         text, re.IGNORECASE)
@@ -1441,12 +1693,14 @@ def handle(command):
         return "\n".join("- %s: %s" % item for item in facts.items())
 
     # --- notes ---
-    match = re.match(r"(?:note|satahana|සටහන)\s+(.+)$", text,
+    match = re.match(r"(?:note|satahana|සටහන)\s*[:\-]?\s+(.+)$", text,
                      re.IGNORECASE | re.DOTALL)
     if match:
         memory.add_note(match.group(1))
         return pick("සටහන දැම්මා.", "Satahana damma.", "Note saved.")
-    if lower in {"notes", "satahan", "සටහන්"}:
+    if lower in {"notes", "satahan", "සටහන්", "satahan balanna",
+                 "satahan penwanna", "mage satahan monawada",
+                 "mage satahan"}:
         notes = memory.all_notes()
         if not notes:
             return pick("සටහන් මුකුත් නැහැ.", "Satahan mukuth na.",
@@ -1455,7 +1709,9 @@ def handle(command):
 
     # --- reminders ---
     match = re.match(
-        r"(?:remind me(?: to)?|mathak karanna|මතක් කරන්න)\s+(.+)$",
+        r"(?:remind me(?: to)?|mathak karanna|mathak karannako|"
+        r"mata mathak karannako|mata mathak karanna|මතක් කරන්න)"
+        r"\s*[:\-]?\s+(.+)$",
         text, re.IGNORECASE | re.DOTALL)
     if match:
         memory.add_reminder(match.group(1))
@@ -1492,6 +1748,12 @@ def handle(command):
                     "Self-check:\n") + "\n".join("- " + l for l in lines)
 
     if lower in {"status", "thathwaya"}:
+        # Bare "status" is Dulanjan's Singlish shorthand, not an
+        # English sentence - mirror Singlish (interface test
+        # 2026-12-26 got the English reply). A full English
+        # question ("what is your status") still gets English
+        # via the fuzzy branch below.
+        lang = language.SINGLISH
         if is_online():
             return pick("Online. සියලුම commands වැඩ කරනවා.",
                         "Online. Siyaluma commands wada karanawa.",
@@ -1531,7 +1793,7 @@ def handle(command):
 
     # --- explicit internet search (learned answers already won) ---
     match = re.match(
-        r"(?:hoyanna|internet eken hoyanna|search|හොයන්න|"
+        r"(?:hoyanna|internet eken hoyanna|internet eke hoyanna|search|හොයන්න|"
         r"internet එකෙන් හොයන්න)\s*[:\-]?\s+(.+)$",
         text, re.IGNORECASE | re.DOTALL)
     if match:
@@ -1581,11 +1843,16 @@ def handle(command):
                                  "zone")):
         return _place_time_reply(lang)
     if "welawa" in lower or "welava" in lower or \
-            "වෙලාව" in lower or (
-            "time" in words and "what" in words):
+            "වෙලාව" in lower or "time" in words and any(
+            w in words for w in ("what", "tell", "please")):
         return _time_reply(lang)
-    if "dinaya" in lower or "දිනය" in lower or "kawadda" in lower or (
-            "date" in words and ("what" in words or "today" in words)):
+    if ("heta" in lower or "tomorrow" in words) and any(
+            w in lower for w in ("dinaya", "date", "dawasa",
+                                 "දිනය")):
+        return _date_reply(lang, offset_days=1)
+    if "dinaya" in lower or "දිනය" in lower or "kawadda" in lower or \
+            "mona dawasada" in lower or "date" in words or (
+            "day" in words and "today" in words):
         return _date_reply(lang)
     if "reminder" in lower and any(
             w in lower for w in ("balanna", "penwanna", "show", "list",

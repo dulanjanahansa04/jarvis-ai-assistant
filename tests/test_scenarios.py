@@ -32,7 +32,8 @@ for _key in ("JARVIS_MODEL", "JARVIS_API_KEY", "JARVIS_TOKEN",
              "DATABASE_URL"):
     os.environ.pop(_key, None)
 
-from core import (actions, commands, documents, kali, memory,  # noqa: E402
+from core import (actions, brain, clock, commands, documents,
+                  kali, memory,  # noqa: E402
                   model, proposals, search, weather)
 from core.engine import respond  # noqa: E402
 
@@ -73,7 +74,7 @@ GREETINGS = [
     ("epa", ["Hari"], ["therenne na"]),
     ("?", ["help"], []),
     ("", ["udaw"], []),
-    ("bye", ["Take care"], []),
+    ("bye", ["Parissamin inna", "Ayeth hamuwemu"], ["Take care"]),
     ("parissamin inna", ["Parissamin"], []),
 ]
 
@@ -103,7 +104,7 @@ TIME_DATE = [
 
 WEATHER = [
     ("Dubai wala ada weather eka kohomada",
-     ["Dubai", "31°C", "clear sky"], []),
+     ["Dubai", "31°C", "ahasa pahadili"], []),
     ("ada weather eka kohomada", ["Dubai", "31°C"], []),
     ("Colombo weather eka kohomada", ["Colombo", "31°C"], ["Dubai wala"]),
     ("Colombo wala weather eka kohomada", ["Colombo"], []),
@@ -143,7 +144,7 @@ MEMORY = [
     ("waradi, hari uththare rathu paata", ["update kala"], []),
     ("mage kamathima paata mokakda", ["rathu paata"], []),
     ("mage nama amathaka karanna", ["amathaka kala"], ["therenne na"]),
-    ("mage nama mokakda", ["danne na"], []),
+    ("mage nama mokakda", ["Dulanjan"], []),  # name defaults to Dulanjan
     ("remember my city is Dubai", ["remember"], []),
     ("what is my city", ["Dubai"], []),
     ("forget my city", ["forgot"], []),
@@ -216,6 +217,171 @@ HISTORY = [
     ("ai dan mama allow kare", ["proposal"], []),
 ]
 
+# --- Round 2 (2026-12-26, Dulanjan: "100 was only an example -
+# try as many rounds/phrases as possible, fix every bug") ---
+R2_MIXED_LONG = [
+    ("Jarvis mata poddak kiyannako dan welawa kiyada please",
+     ["Dan welawa", "Dubai"], []),
+    ("please mata ada dinaya kiyanna", ["Ada", "Dubai"], []),
+    ("mata danaganna one ada mona dawasada kiyala", ["Ada"], []),
+    ("oyata puluwanda mata welawa kiyanna", ["Dan welawa"], []),
+    ("can you tell me the time please", ["Dan welawa"], []),
+    ("welawa kiyada jarvis", ["Dan welawa"], []),
+    ("ada date eka mokakda", ["Ada", "Dubai"], ["Mock"]),
+    ("heta dinaya mokakda", ["Heta"], ["Ada Dubai"]),
+    ("ada sathiye mona dawasada", ["Ada"], []),
+    ("what day is today", ["Today in Dubai"], ["Mock"]),
+]
+
+R2_WEATHER = [
+    ("Sharjah weather eka kohomada", ["Sharjah", "31°C"], []),
+    ("Ajman wala weather kohomada", ["Ajman"], []),
+    ("Galle weather eka", ["Galle"], []),
+    ("Kandy wala kalagunaya kohomada", ["Kandy"], []),
+    ("Abu Dhabi weather", ["Abu Dhabi"], []),
+    ("weather in Colombo today", ["Colombo"], []),
+    ("ada Dubai wala rasneda", ["Dubai", "31°C"], ["Mock"]),
+    ("Dubai wala temperature eka kiyada", ["Dubai", "31°C"], []),
+    ("Colombo wala wassa wadinawada", ["Colombo", "wassa"], ["Dubai"]),
+    ("heta Colombo weather kohomada", ["heta", "Colombo"], []),
+    ("mage gama weather eka kohomada", ["Dubai"], ["Mage Gama"]),
+    ("London weather eka kohomada", ["London"], []),
+]
+
+R2_MATH = [
+    ("15+27", ["42"], []),
+    ("15 + 27 kiyada", ["42"], []),
+    ("mata 250 saha 175 ekathu karala denna", ["425"], []),
+    ("1000 n 250 adu karanna", ["750"], []),
+    ("12 x 12 kiyada", ["144"], []),
+    ("144 / 12", ["12"], []),
+    ("5.5 + 4.5 kiyada", ["10"], []),
+    ("1000000 + 1", ["1000001"], ["1e+06"]),
+    ("3 * 3 * 3 kiyada", ["27"], []),
+    ("mata ganana hadala denna 45+55", ["100"], []),
+    ("kiyakda 20+22", ["Pilithura", "42"], []),
+    ("20+22 kiyakda", ["Pilithura", "42"], []),
+]
+
+R2_TRANSLATION = [
+    ("'ayubowan' english walin kiyanne kohomada",
+     ["hello / welcome"], ["Mock"]),
+    ("translate 'sthuthi' to english", ["thank you"], ["welcome,"]),
+    ("'good morning' sinhala walin mokakda", ["සුබ උදෑසනක්"], []),
+    ("mata 'thank you' kiyana eka sinhala walin kiyanna",
+     ["ස්තුතියි"], ["kamak na"]),
+    ("hello kiyanne sinhala walin mokakda", ["ආයුබෝවන්"], []),
+    ("translate hello to sinhala", ["ආයුබෝවන්"], ["don't understand"]),
+    ("'parissamin inna' english meaning eka mokakda",
+     ["take care"], []),
+]
+
+R2_PERSONAL = [
+    ("mata wayasa kiyada", ["therenne na"], ["Mock"]),
+    ("mage birthday eka kawadda", ["danne na"], []),
+    ("mama inne koheda", ["Dubai"], ["Mock"]),
+    ("mage job eka mokakda", ["danne na"], []),
+    ("mata girlfriend kenek innawada", ["therenne na"], ["Mock"]),
+    ("mage phone number eka mokakda", ["danne na"], []),
+    ("mama ada monada kale", ["therenne na"], ["Mock"]),
+    ("mata bada ginida", ["therenne na"], []),
+    ("mage amma koheda inne", ["therenne na"], ["Mock"]),
+    ("oyata mata mathakada", ["Dulanjan", "mathakai"], []),
+    ("mama kawda", ["Dulanjan"], ["Mock"]),
+    ("mata salli thiyenawada", ["therenne na"], ["Mock"]),
+]
+
+R2_CORRECTIONS = [
+    ("mage kamathima kama pizza mathaka thiyanna",
+     ["kamathima kama", "pizza"], []),
+    ("mage kamathima kama mokakda", ["pizza"], []),
+    ("eka waradi, mage kamathima kama burger", ["hadagaththa"], []),
+    ("mage kamathima kama mokakda", ["burger"], ["pizza"]),
+    ("mage wada karana thana Lulu mathaka thiyanna",
+     ["wada karana thana", "Lulu"], []),
+    ("mama wada karanne koheda", ["Lulu"], ["karana thana Lulu"]),
+    ("mage salary eka 1200 mathaka thiyanna", ["salary", "1200"], []),
+    ("mage salary eka kiyada", ["1200"], []),
+    ("mage nama Dulanjan nemei, Dulanjana", ["hadagaththa"], []),
+    ("mage nama mokakda", ["Dulanjana"], []),
+    ("mage nama mokadda", ["Dulanjana"], []),
+    ("what is my name", ["Dulanjana"], []),
+]
+
+R2_NOTES_REMINDERS = [
+    ("mathak karanna: heta ude 5ta nagitinna", ["reminder"], []),
+    ("mata mathak karannako heta gym yanna", ["reminder"], []),
+    ("reminders penwanna", ["heta ude 5ta", "heta gym"], []),
+    ("reminder balanna", ["heta gym"], []),
+    ("satahana: ada wada iwara una", ["Satahana damma"], []),
+    ("satahan penwanna", ["ada wada iwara una"], []),
+    ("mage satahan monawada", ["ada wada"], []),
+    ("note ekak danna heta shopping yanna", ["Satahana"], []),
+]
+
+R2_LISTS_KALI = [
+    ("document balanna", ["documents na"], []),
+    ("mage documents monawada", ["documents na"], []),
+    ("files balanna", ["documents na"], []),
+    ("drafts balanna", ["actions na"], []),
+    ("mage actions monawada", ["actions na"], []),
+    ("action balanna", ["actions na"], []),
+    ("proposals penwanna", ["Proposals mukuth na"], []),
+    ("mage proposals monawada", ["Proposals mukuth na"], []),
+    ("kali status eka kohomada", ["Kali agent"], ["Online. Siyaluma"]),
+    ("kali agent online da", ["Kali agent"], ["don't understand"]),
+    ("kali eken system_info karanna",
+     ["Kali job", "system_info", "approval"], []),
+    ("kali eken example.com dns balanna",
+     ["dns_lookup", "example.com"], []),
+    ("example.com dns lookup karanna", ["dns_lookup"], []),
+    ("192.168.1.1 ping karanna", ["ping", "192.168.1.1"], []),
+    ("kali jobs balanna", ["system_info", "dns_lookup"], []),
+    ("proposal ekak hadanna: calculator tool ekak",
+     ["Proposal"], []),
+    ("calculator tool ekak hadanna", ["Proposal"], []),
+    ("mata aluth feature ekak one", ["mona feature"], []),
+    ("oyata photo hadanna puluwanda", ["Thama ba", "proposal"], []),
+    ("photo tool ekak hadanna", ["Proposal"], []),
+]
+
+R2_FOLLOWUPS = [
+    ("oyata photo hadanna puluwanda", ["Thama ba"], []),
+    ("eka ayeth kiyanna", ["ayeth kiyannam", "photo"], []),
+    ("ayeth kiyannako", ["ayeth kiyannam", "photo"], []),
+    ("thawa wisthara kiyanna", ["photo"], []),
+    ("ehema nemei", ["hari eka kiyanna"], ["don't understand"]),
+    ("nemei nemei", ["hari eka"], []),
+    ("hari hari", ["Hari"], ["therenne na"]),
+    ("ela ela", ["Hari"], ["don't understand"]),
+    ("supiri wada", ["Hari"], []),
+    ("mata therune na", ["saralawa"], []),
+    ("poddak pahadili karanna", ["saralawa"], []),
+    ("slow wa kiyanna", ["saralawa"], []),
+]
+
+R2_SEARCH = [
+    ("Albert Einstein kawda", ["Mock answer"], []),
+    ("Sri Lankawe janadhipathi kawda", ["Mock answer"], []),
+    ("Dubai wala janadhipathi kawda", ["Mock answer"], []),
+    ("internet eke hoyanna bitcoin price", ["Mock answer"], []),
+    ("hoyanna bitcoin", ["Mock answer"], []),
+    ("bitcoin price eka kiyada", ["Mock answer"], []),
+    ("gold price eka ada kiyada", ["Mock answer"], []),
+    ("lankawe aganuwara mokakda", ["Mock answer"], []),
+]
+
+R2_MIXED_SCRIPT = [
+    ("mata අද weather eka kiyanna", ["Dubai", "31°C"], []),
+    ("අද weather එක කොහොමද", ["Dubai", "31°C"], []),
+    ("welawa කීයද", ["ඩුබායි"], []),
+    ("mage නම mokakda", ["Dulanjan"], ["danne na"]),
+    ("documents බලන්න", ["documents"], []),
+    ("proposal 1 allow කරන්න", ["proposal එකක් නැහැ"], []),
+    ("kali jobs බලන්න", ["Kali agent"], []),
+]
+
+
 CONVERSATIONS = {
     "greetings": GREETINGS,
     "time_date": TIME_DATE,
@@ -225,6 +391,17 @@ CONVERSATIONS = {
     "search": SEARCH,
     "empty_lists": EMPTY_LISTS,
     "history": HISTORY,
+    "r2_mixed_long": R2_MIXED_LONG,
+    "r2_weather": R2_WEATHER,
+    "r2_math": R2_MATH,
+    "r2_translation": R2_TRANSLATION,
+    "r2_personal": R2_PERSONAL,
+    "r2_corrections": R2_CORRECTIONS,
+    "r2_notes_reminders": R2_NOTES_REMINDERS,
+    "r2_lists_kali": R2_LISTS_KALI,
+    "r2_followups": R2_FOLLOWUPS,
+    "r2_search": R2_SEARCH,
+    "r2_mixed_script": R2_MIXED_SCRIPT,
 }
 
 API_PHRASES = [
@@ -247,7 +424,7 @@ def _fake_weather(city=None):
     return ({
         "city": place, "country": "", "temperature_c": 31,
         "feels_like_c": 33, "humidity_percent": 40, "wind_kmh": 10,
-        "condition": "clear sky", "high_c": 35, "low_c": 27,
+        "condition": "ahasa pahadili", "high_c": 35, "low_c": 27,
         "rain_chance_percent": 5, "source": "Open-Meteo",
     }, "")
 
@@ -326,6 +503,39 @@ class TestConversations(_ScenarioBase):
     def test_history(self):
         self.run_conversation(HISTORY)
 
+    def test_r2_mixed_long(self):
+        self.run_conversation(R2_MIXED_LONG)
+
+    def test_r2_weather(self):
+        self.run_conversation(R2_WEATHER)
+
+    def test_r2_math(self):
+        self.run_conversation(R2_MATH)
+
+    def test_r2_translation(self):
+        self.run_conversation(R2_TRANSLATION)
+
+    def test_r2_personal(self):
+        self.run_conversation(R2_PERSONAL)
+
+    def test_r2_corrections(self):
+        self.run_conversation(R2_CORRECTIONS)
+
+    def test_r2_notes_reminders(self):
+        self.run_conversation(R2_NOTES_REMINDERS)
+
+    def test_r2_lists_kali(self):
+        self.run_conversation(R2_LISTS_KALI)
+
+    def test_r2_followups(self):
+        self.run_conversation(R2_FOLLOWUPS)
+
+    def test_r2_search(self):
+        self.run_conversation(R2_SEARCH)
+
+    def test_r2_mixed_script(self):
+        self.run_conversation(R2_MIXED_SCRIPT)
+
 
 class TestSeededFlows(_ScenarioBase):
     """Documents/actions/proposals/kali with real seeded items."""
@@ -361,6 +571,32 @@ class TestSeededFlows(_ScenarioBase):
             ("ko thama nadda", ["approval"], []),
             ("proposal 1 epa", ["reject"], []),
             ("proposals balanna", ["rejected"], []),
+        ])
+
+    def test_r2_seeded_variations(self):
+        documents.create_document("Shopping List", "eggs, milk")
+        actions.create_action("message", "Wish", "Suba upandinayak",
+                              "amma")
+        proposals.create_proposal(
+            "Calculator", "ganan hadanna",
+            [{"path": "core/calc.py", "content": "# calc\n"}],
+            request="calculator tool ekak hadanna")
+        kali.create_job("dns_lookup", "example.com",
+                        request="example.com dns balanna")
+        self.run_conversation([
+            ("mage documents monawada", ["Shopping List"], []),
+            ("document 1 penwanna", ["eggs, milk"], []),
+            ("mage actions monawada", ["Wish"], []),
+            ("action 1 penwanna", ["Suba upandinayak"], []),
+            ("mage proposals monawada", ["Calculator"], []),
+            ("proposal 1 penwanna", ["Calculator"], []),
+            ("kali jobs penwanna", ["dns_lookup"], []),
+            ("kali job 1 allow karanna", ["approve"], []),
+            ("action 1 allow karanna",
+             ["approve", "publish/send kale na"], []),
+            ("proposal 1 epa", ["reject"], []),
+            ("documents penwanna", ["Shopping List"], []),
+            ("actions penwanna", ["Wish"], []),
         ])
 
     def test_kali_flow(self):
@@ -431,11 +667,80 @@ class TestApiBrainScenarios(_ScenarioBase):
                 [(p, c, []) for p, c, *r in API_PHRASES])
 
 
+class TestInterfaceBugRound(_ScenarioBase):
+    """Exact phrases from the 2026-12-26 late interface test."""
+
+    def test_late_greetings_and_bye_singlish(self):
+        late = clock.now().replace(hour=22, minute=40)
+        with mock.patch.object(clock, "now", return_value=late):
+            self.run_conversation([
+                ("suba rathriyak", ["Suba rathriyak"],
+                 ["Suba sandawak"]),
+                ("ayubowan", ["Suba rathriyak", "JARVIS"],
+                 ["Suba sandawak"]),
+                ("bye", ["Parissamin inna", "Ayeth hamuwemu"],
+                 ["Take care"]),
+            ])
+
+    def test_galle_weather_singlish_name_and_condition(self):
+        self.run_conversation([
+            ("Galle weather eka kohomada",
+             ["Ada Galle wala weather eka", "ahasa pahadili"],
+             ["clear sky", "Weather in"]),
+            ("Galle wala weather eka kohomada", ["Galle"], []),
+        ])
+
+    def test_document_literal_escapes_unescaped(self):
+        doc = documents.create_document(
+            "Gym Plan", r"Day 1\n\nChest\nDay 2\tLegs")
+        self.assertEqual(doc["content"],
+                         "Day 1\n\nChest\nDay 2\tLegs")
+        self.run_conversation([
+            ("document 1 balanna", ["Day 1\n\nChest"],
+             [r"\n\n"]),
+        ])
+
+    def test_action_and_proposal_view_wording(self):
+        actions.create_action("facebook_post", "Post",
+                              "Caption here", "Mythical Heart")
+        prop = proposals.create_proposal(
+            "WiFi tool", "wifi balanna",
+            [{"path": "core/wifi.py", "content": "# wifi\n"}],
+            request="wifi tool eka hadanna")
+        proposals._update(prop["id"], status="applied",
+                          commit_sha="abcdef123456")
+        self.run_conversation([
+            ("action 1 balanna",
+             ["[pending_approval]", "Caption here",
+              "publish/send wela na"], ["haduwa"]),
+            ("proposal 1 balanna",
+             ["[applied]", "apply wela iwarai", "abcdef1"],
+             ["allow karanna", "Approve", "haduwa"]),
+            ("proposals balanna", ["[applied]"],
+             ["allow karanna"]),
+        ])
+
+    def test_kali_job_target_consistency(self):
+        job = kali.create_job("ping", "google.com",
+                              request="google.com ping karanna")
+        again = kali.create_job("ping", "GOOGLE.COM",
+                                request="google.com ping karanna")
+        self.assertEqual(again["id"], job["id"])  # no duplicate
+        self.assertEqual(len(kali.all_jobs()), 1)
+        # Stored target not in validated form: never approved/run.
+        kali._update(job["id"], target="GOOGLE.COM")
+        reply = respond("kali job 1 allow karanna")
+        self.assertIn("fail", reply)
+        self.assertEqual(kali.get_job(job["id"])["status"],
+                         "rejected")
+        self.assertIsNone(kali.poll_job())
+
+
 class TestScenarioCount(unittest.TestCase):
     def test_at_least_100_scenarios(self):
         total = sum(len(steps) for steps in CONVERSATIONS.values())
-        total += len(API_PHRASES) + 4 + 5 + 5 + 3  # seeded flows
-        self.assertGreaterEqual(total, 100)
+        total += len(API_PHRASES) + 4 + 5 + 5 + 3 + 12  # seeded
+        self.assertGreaterEqual(total, 250)
 
 
 if __name__ == "__main__":

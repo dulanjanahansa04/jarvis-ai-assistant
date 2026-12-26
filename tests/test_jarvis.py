@@ -106,7 +106,7 @@ class TestSmallTalkAndFuzzy(unittest.TestCase):
         self.assertIn("udaw", handle("mata udaw karanna puluwanda"))
         self.assertIn("igena ganna", handle("oya smart da"))
         self.assertIn("paththe innawa", handle("mata adarei"))
-        self.assertIn("Take care", handle("bye"))
+        self.assertIn("Parissamin inna", handle("bye"))
         self.assertIn("Parissamin", handle("parissamin inna"))
         self.assertIn("Virus", handle("joke ekak kiyanna"))
         self.assertIn("Kathawa", handle("kathawak kiyanna"))
@@ -186,7 +186,8 @@ class TestMemoryNotesReminders(unittest.TestCase):
         handle("mage nama Dulanjan mathaka thiyanna")
         self.assertIn("Dulanjan", handle("mage nama mokakda"))
         handle("amathaka karanna nama")
-        self.assertIn("danne na", handle("mage nama mokakda"))
+        # Name defaults to Dulanjan even with no saved fact.
+        self.assertIn("Dulanjan", handle("mage nama mokakda"))
 
     def test_remember_recall_english(self):
         handle("remember my city is Dubai")
@@ -1614,7 +1615,7 @@ class TestStage1Tools(unittest.TestCase):
         "city": "Dubai", "country": "United Arab Emirates",
         "temperature_c": 38.2, "feels_like_c": 40.1,
         "humidity_percent": 30, "wind_kmh": 12.0,
-        "condition": "clear sky", "weather_code": 0,
+        "condition": "ahasa pahadili", "weather_code": 0,
         "high_c": 41.0, "low_c": 29.0,
         "rain_chance_percent": 0, "source": "Open-Meteo"}
 
@@ -1633,7 +1634,7 @@ class TestStage1Tools(unittest.TestCase):
         self.assertEqual(self.payloads, [])  # brain not needed
         self.assertIn("Dubai", reply)
         self.assertIn("38°C", reply)
-        self.assertIn("clear sky", reply)
+        self.assertIn("ahasa pahadili", reply)
         self.assertNotIn("hoyaganna bari", reply)
 
     def test_weather_failure_is_honest(self):
@@ -2322,6 +2323,24 @@ class TestVersionAndUpdateTime(unittest.TestCase):
         self.assertIn("2026-12-26 22:40", reply)
         self.assertIn("anthima kathawa", reply)
         self.assertNotIn("Dan welawa Dubai wala", reply)
+
+    def test_updated_stamp_current_release(self):
+        self.assertEqual(version.UPDATED,
+                         "2026-12-26 22:47 Asia/Dubai")
+        self.assertIn("22:47", handle(
+            "Aluth update eka una welawa kiyada?"))
+
+    def test_name_defaults_to_dulanjan(self):
+        self.assertIn("Dulanjan", handle("mage nama mokakda"))
+        self.assertIn("Dulanjan", handle("what is my name"))
+
+    def test_status_mirrors_singlish(self):
+        reply = handle("status")
+        self.assertIn("wada karanawa", reply)
+        self.assertNotIn("All commands are available", reply)
+        self.assertIn("wada karanawa",
+                      handle("status eka kohomada"))
+        self.assertIn("commands", handle("what is your status"))
 
     def test_system_prompt_never_invent_version(self):
         prompt = language.system_prompt(language.SINGLISH)

@@ -724,35 +724,84 @@ def generate_proposal(request, lang=language.SINGLISH):
 
 
 def summary_text(proposal, lang=language.SINGLISH):
-    """Chat summary shown when a proposal is created/listed."""
+    """Chat summary when a proposal is created or viewed.
+
+    Status-aware: an applied/rejected proposal must never be
+    re-announced as newly created with an approve instruction
+    (interface test: viewing applied proposal #2 told Dulanjan
+    to approve it again). Only pending asks for approval.
+    """
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
     files = ", ".join(f.get("path", "")
                       for f in proposal.get("files", []))
-    return pick(
-        "Proposal #%d හැදුවා: %s\n%s\nFiles: %s\nRisks: %s\n"
-        "මම තාම මුකුත් apply කළේ නැහැ. Type කරන තැනට උඩින් "
-        "තියෙන කොළ පාට card එක බලලා "
-        "Approve ✅ හරි Reject ❌ හරි ඔබන්න, නැත්නම් 'proposal "
-        "%d allow karanna' / 'proposal %d epa' කියන්න."
-        % (proposal["id"], proposal["title"],
+    status = proposal.get("status", "pending")
+    created = status == "pending"
+    head = pick(
+        ("Proposal #%d haduwa [%s]: %s\n%s\nFiles: %s\nRisks: %s"
+         if created else
+         "Proposal #%d [%s]: %s\n%s\nFiles: %s\nRisks: %s")
+        % (proposal["id"], status, proposal["title"],
            proposal["explanation"], files,
-           proposal.get("risks") or "-", proposal["id"],
-           proposal["id"]),
-        "Proposal #%d haduwa: %s\n%s\nFiles: %s\nRisks: %s\n"
-        "Mama thama mukuth apply kale na. Type karana thanata "
-        "udin thiyena kola paata card eka balala "
-        "Approve ✅ hari Reject ❌ hari obanna, nathnam 'proposal "
-        "%d allow karanna' / 'proposal %d epa' kiyanna."
-        % (proposal["id"], proposal["title"],
+           proposal.get("risks") or "-"),
+        "Proposal #%d [%s]: %s\n%s\nFiles: %s\nRisks: %s"
+        % (proposal["id"], status, proposal["title"],
            proposal["explanation"], files,
-           proposal.get("risks") or "-", proposal["id"],
-           proposal["id"]),
-        "Created proposal #%d: %s\n%s\nFiles: %s\nRisks: %s\n"
-        "Nothing is applied yet. Review the green card directly "
-        "above the message box and "
-        "tap Approve ✅ or Reject ❌, or say 'proposal %d allow "
-        "karanna' / 'proposal %d epa'."
-        % (proposal["id"], proposal["title"],
+           proposal.get("risks") or "-"),
+        "Proposal #%d [%s]: %s\n%s\nFiles: %s\nRisks: %s"
+        % (proposal["id"], status, proposal["title"],
            proposal["explanation"], files,
-           proposal.get("risks") or "-", proposal["id"],
-           proposal["id"]))
+           proposal.get("risks") or "-"))
+    if created and lang == language.SINGLISH:
+        head = head.replace("Proposal #%d [pending]:" % proposal["id"],
+                            "Proposal #%d haduwa [pending]:"
+                            % proposal["id"], 1)
+    if created and lang == language.ENGLISH:
+        head = head.replace("Proposal #%d [pending]:" % proposal["id"],
+                            "Created proposal #%d [pending]:"
+                            % proposal["id"], 1)
+    if status == "applied":
+        commit = (proposal.get("commit_sha") or "")[:7]
+        return head + pick(
+            "\nමේක දැනටමත් apply වෙලා ඉවරයි%s. ආයෙත් මුකුත් "
+            "කරන්න ඕනේ නැහැ."
+            % ((" (GitHub commit %s)" % commit) if commit else ""),
+            "\nMeka danatamath apply wela iwarai%s. Ayeth mukuth "
+            "karanna one na."
+            % ((" (GitHub commit %s)" % commit) if commit else ""),
+            "\nAlready applied%s. Nothing more to do."
+            % ((" (GitHub commit %s)" % commit) if commit else ""))
+    if status == "rejected":
+        return head + pick(
+            "\nමේක reject කරලා. Code එකට මුකුත් වුණේ නැහැ.",
+            "\nMeka reject karala. Code ekata mukuth une na.",
+            "\nThis was rejected. No code was changed.")
+    if status == "approved_awaiting_token":
+        return head + pick(
+            "\nApprove කරලා, ඒත් GitHub token එක නැති නිසා තාම "
+            "apply වුණේ නැහැ.",
+            "\nApprove karala, eth GitHub token eka nathi nisa "
+            "thama apply une na.",
+            "\nApproved, but not applied yet - no GitHub token.")
+    if status == "apply_failed":
+        return head + pick(
+            "\nApply කරන්න බැරි වුණා. ආයෙත් 'proposal %d allow "
+            "karanna' කියලා try කරන්න පුළුවන්." % proposal["id"],
+            "\nApply karanna bari una. Ayeth 'proposal %d allow "
+            "karanna' kiyala try karanna puluwan." % proposal["id"],
+            "\nApplying failed. Retry with 'proposal %d allow "
+            "karanna'." % proposal["id"])
+    return head + pick(
+        "\nමම තාම මුකුත් apply කළේ නැහැ. Type කරන තැනට උඩින් "
+        "තියෙන කොළ පාට card එක බලලා Approve ✅ හරි Reject ❌ "
+        "හරි ඔබන්න, නැත්නම් 'proposal %d allow karanna' / "
+        "'proposal %d epa' කියන්න."
+        % (proposal["id"], proposal["id"]),
+        "\nMama thama mukuth apply kale na. Type karana thanata "
+        "udin thiyena kola paata card eka balala Approve ✅ hari "
+        "Reject ❌ hari obanna, nathnam 'proposal %d allow "
+        "karanna' / 'proposal %d epa' kiyanna."
+        % (proposal["id"], proposal["id"]),
+        "\nNothing is applied yet. Review the green card "
+        "directly above the message box and tap Approve ✅ or "
+        "Reject ❌, or say 'proposal %d allow karanna' / "
+        "'proposal %d epa'." % (proposal["id"], proposal["id"]))

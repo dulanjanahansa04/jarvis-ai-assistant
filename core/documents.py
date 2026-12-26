@@ -37,8 +37,21 @@ def _stamp():
         return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _unescape_literal(text):
+    """Brain tool content sometimes arrives with literal \\n\\n
+    instead of real line breaks (interface test: document showed
+    "Day 1\\n\\nChest"). Turn escaped breaks/tabs into real ones.
+    A backslash before n/r/t in a plain document is that escape,
+    not content Dulanjan wants to read."""
+    if "\\" not in text:
+        return text
+    return (text.replace("\\r\\n", "\n").replace("\\n", "\n")
+            .replace("\\r", "\n").replace("\\t", "\t"))
+
+
 def _clean_text(value, cap):
     text = _CONTROL_RE.sub("", str(value or ""))
+    text = _unescape_literal(text)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     return text.strip()[:cap]
 
@@ -94,7 +107,8 @@ def append_document(doc_id, text):
     data = memory._load()
     for doc in _documents(data):
         if isinstance(doc, dict) and doc.get("id") == doc_id:
-            combined = (doc.get("content", "") + "\n\n" + text)
+            combined = (_unescape_literal(doc.get("content", ""))
+                        + "\n\n" + text)
             if len(combined) > MAX_CONTENT_LEN:
                 raise DocumentError(
                     "Document eka godak loku wenawa (max %d chars). "
@@ -108,11 +122,11 @@ def append_document(doc_id, text):
 
 def public_view(doc, with_content=False):
     view = {"id": doc.get("id"), "title": doc.get("title", ""),
-            "chars": len(doc.get("content", "")),
+            "chars": len(_unescape_literal(doc.get("content", ""))),
             "created": doc.get("created", ""),
             "updated": doc.get("updated", "")}
     if with_content:
-        view["content"] = doc.get("content", "")
+        view["content"] = _unescape_literal(doc.get("content", ""))
     return view
 
 
@@ -140,7 +154,7 @@ def list_text(lang=language.SINGLISH):
     for doc in docs[-20:]:
         lines.append("#%d %s (%d chars, %s)" % (
             doc.get("id"), doc.get("title", ""),
-            len(doc.get("content", "")),
+            len(_unescape_literal(doc.get("content", ""))),
             str(doc.get("updated", ""))[:10]))
     lines.append(pick(
         "'document <අංකය> බලන්න' කියලා එකක් බලන්න, නැත්නම් "
@@ -158,10 +172,10 @@ def read_text(doc, lang=language.SINGLISH):
     return pick(
         "Document #%d: %s\n\n%s\n\nDownload කරන්න යට card එකේ "
         ".txt / .md button එක ඔබන්න." % (
-            doc.get("id"), doc.get("title", ""), doc.get("content", "")),
+            doc.get("id"), doc.get("title", ""), _unescape_literal(doc.get("content", ""))),
         "Document #%d: %s\n\n%s\n\nDownload karanna yata card eke "
         ".txt / .md button eka obanna." % (
-            doc.get("id"), doc.get("title", ""), doc.get("content", "")),
+            doc.get("id"), doc.get("title", ""), _unescape_literal(doc.get("content", ""))),
         "Document #%d: %s\n\n%s\n\nUse the .txt / .md button on "
         "the card below to download it." % (
-            doc.get("id"), doc.get("title", ""), doc.get("content", "")))
+            doc.get("id"), doc.get("title", ""), _unescape_literal(doc.get("content", ""))))

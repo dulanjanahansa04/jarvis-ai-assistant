@@ -152,6 +152,15 @@ def create_job(tool, target="", request=""):
     cleaned = validate_target(tool, target)
     data = memory._load()
     jobs = _jobs(data)
+    # Consistency: the same tool+target already pending/approved/
+    # running is the SAME job - return it instead of stacking a
+    # duplicate card Dulanjan then has to approve twice.
+    for old in jobs:
+        if isinstance(old, dict) and old.get("tool") == tool \
+                and old.get("target") == cleaned and old.get(
+                    "status") in ("pending_approval", "approved",
+                                   "running"):
+            return dict(old)
     new_id = max([j.get("id", 0) for j in jobs
                   if isinstance(j, dict)] + [0]) + 1
     job = {
@@ -251,7 +260,15 @@ def approve_job(job_id, lang=language.SINGLISH):
             "Kali job #%d is already %s." % (job_id, job.get("status")))
     # Re-validate at approval: stored data never bypasses the gate.
     try:
-        validate_target(job.get("tool"), job.get("target"))
+        cleaned = validate_target(job.get("tool"),
+                                  job.get("target"))
+        if cleaned != job.get("target"):
+            # Stored target is not in validated form (tampered or
+            # legacy): never approve a target different from the
+            # one that was checked/shown.
+            raise KaliError(
+                "Target eka check karapu widiyata na (%r != %r)."
+                % (job.get("target"), cleaned))
     except KaliError as exc:
         _update(job_id, status="rejected", decided=_stamp(),
                 output=str(exc))
@@ -324,6 +341,19 @@ def poll_job(agent_name="kali"):
     data = _touch_agent(agent_name)
     for job in _jobs(data):
         if isinstance(job, dict) and job.get("status") == "approved":
+            try:
+                cleaned = validate_target(job.get("tool"),
+                                          job.get("target"))
+                if cleaned != job.get("target"):
+                    raise KaliError(
+                        "Target consistency check fail: %r != %r"
+                        % (job.get("target"), cleaned))
+            except KaliError as exc:
+                job["status"] = "rejected"
+                job["decided"] = _stamp()
+                job["output"] = str(exc)
+                memory._save(data)
+                continue
             job["status"] = "running"
             job["claimed"] = _stamp()
             memory._save(data)

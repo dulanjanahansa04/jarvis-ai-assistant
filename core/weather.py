@@ -219,6 +219,11 @@ def _wttr(city):
     area = _first(data.get("nearest_area")) or {}
     name = (_first(area.get("areaName")) or {}).get("value") or city
     country = (_first(area.get("country")) or {}).get("value") or ""
+    # Known city: keep Dulanjan's place name exactly ("Galle"),
+    # never wttr.in's nearest-area variant of it.
+    known = KNOWN_CITIES.get(city.strip().lower())
+    if known:
+        name, country = known[0], known[1]
     today = _first(data.get("weather")) or {}
     rain_chance = None
     for hour in today.get("hourly") or []:

@@ -53,6 +53,9 @@ _SINGLISH_WORDS = {
     "karapu", "kare", "mathakada", "anthimata",
     "ko", "thama", "nadda", "nedda", "penwanawada", "kochchara",
     "balannako", "kiyannako", "welava", "kohomdha", "wassa",
+    "nemei", "ela", "dawasada", "ganana", "ekathu", "adu",
+    "pahadili", "therune", "ayeth", "wisthara", "kamathima",
+    "kama", "kiyakda", "rasneda", "rasne", "online", "da",
     "wadinawada", "kalagunaya",
 }
 

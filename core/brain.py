@@ -63,6 +63,11 @@ _NAME_ASK = ("mage nama mokakda", "mage nama mokadda", "what is my name",
 
 def _day_part_reply(lang):
     hour = clock.now().hour  # Dubai time, not server UTC
+    # Late night is not evening: at 22:xx "ayubowan" must not be
+    # answered "Suba sandawak" (interface test 2026-12-26).
+    if hour >= 21 or hour < 5:
+        return language.pick(lang, "සුබ රාත්‍රියක්", "Suba rathriyak",
+                             "Good night")
     if hour < 12:
         return language.pick(lang, "සුබ උදෑසනක්", "Suba udasanak",
                              "Good morning")
@@ -71,6 +76,25 @@ def _day_part_reply(lang):
                              "Good afternoon")
     return language.pick(lang, "සුබ සැන්දෑවක්", "Suba sandawak",
                          "Good evening")
+
+
+# An explicit greeting is echoed as-is, whatever the clock says:
+# "suba rathriyak" at any hour gets "Suba rathriyak" back, never
+# a day-part greeting that contradicts what Dulanjan just said.
+_EXPLICIT_GREETINGS = {
+    "suba rathriyak": ("සුබ රාත්‍රියක්", "Suba rathriyak", "Good night"),
+    "suba raathriyak": ("සුබ රාත්‍රියක්", "Suba rathriyak", "Good night"),
+    "good night": ("සුබ රාත්‍රියක්", "Suba rathriyak", "Good night"),
+    "සුබ රාත්‍රියක්": ("සුබ රාත්‍රියක්", "Suba rathriyak", "Good night"),
+    "suba udasanak": ("සුබ උදෑසනක්", "Suba udasanak", "Good morning"),
+    "good morning": ("සුබ උදෑසනක්", "Suba udasanak", "Good morning"),
+    "සුබ උදෑසනක්": ("සුබ උදෑසනක්", "Suba udasanak", "Good morning"),
+    "suba dawasak": ("සුබ දවසක්", "Suba dawasak", "Good day"),
+    "සුබ දවසක්": ("සුබ දවසක්", "Suba dawasak", "Good day"),
+    "suba sandawak": ("සුබ සැන්දෑවක්", "Suba sandawak", "Good evening"),
+    "good evening": ("සුබ සැන්දෑවක්", "Suba sandawak", "Good evening"),
+    "සුබ සැන්දෑවක්": ("සුබ සැන්දෑවක්", "Suba sandawak", "Good evening"),
+}
 
 
 def reply(text, lang=None):
@@ -82,7 +106,9 @@ def reply(text, lang=None):
 
     if lower in _GREETINGS or lower.startswith(
             ("hello", "hi ", "hey", "ayubowan", "ආයුබෝවන්")):
-        greet = _day_part_reply(lang)
+        explicit = _EXPLICIT_GREETINGS.get(lower)
+        greet = (language.pick(lang, *explicit) if explicit
+                 else _day_part_reply(lang))
         return language.pick(
             lang,
             "%s%s. මම JARVIS. ඔබට කොහොමද උදව් කරන්න පුළුවන්?" % (greet, suffix),
@@ -90,7 +116,13 @@ def reply(text, lang=None):
             % (greet, suffix),
             "%s%s. I'm JARVIS. How can I help?" % (greet, suffix),
         )
+    if lower in {"ehema nemei", "nemei", "nemei nemei"}:
+        return language.pick(
+            lang, "හරි, එහෙනම් හරි එක කියන්න, මම හදාගන්නම්.",
+            "Hari, ehenam hari eka kiyanna, mama hadagannam.",
+            "Okay, tell me the correct one and I'll fix it.")
     if lower in {"ow", "hari", "epa", "ok", "okay", "yes", "no",
+                 "hari hari", "ela", "ela ela", "supiri wada",
                  "ඔව්", "හරි", "එපා"}:
         return language.pick(
             lang,
@@ -116,8 +148,12 @@ def reply(text, lang=None):
             "Glad to hear that%s. What can I do for you today?" % suffix,
         )
     if any(p in lower for p in _BYE):
+        # Bare "bye" is Dulanjan's Singlish shorthand (same as
+        # bare "status"); a full English farewell stays English.
+        bye_lang = (language.SINGLISH if lower in ("bye", "bye bye")
+                    else lang)
         return language.pick(
-            lang,
+            bye_lang,
             "පරිස්සමින් ඉන්න%s. ආයෙත් හමුවෙමු!" % suffix,
             "Parissamin inna%s. Ayeth hamuwemu!" % suffix,
             "Take care%s. See you again!" % suffix,
@@ -262,21 +298,50 @@ def reply(text, lang=None):
             "little, day by day, he made it real. That young man is "
             "you%s. The story isn't finished yet." % suffix,
         )
-    # Simple arithmetic, fully offline: "12 + 5", "10*3 kiyada"
-    match = re.search(r"(\d+(?:\.\d+)?)\s*([+\-*/x])\s*(\d+(?:\.\d+)?)",
-                      lower)
-    if match:
-        a, op, b = float(match.group(1)), match.group(2), float(match.group(3))
-        try:
-            result = {"+": a + b, "-": a - b, "*": a * b, "x": a * b,
-                      "/": (a / b if b else None)}[op]
-        except ZeroDivisionError:
-            result = None
-        if result is None:
-            return language.pick(
-                lang, "බිංදුවෙන් බෙදන්න බැහැ.", "Binduwen bedanna ba.",
-                "You can't divide by zero.")
-        shown = ("%g" % result)
+    # Word arithmetic: "250 saha 175 ekathu karala denna",
+    # "1000 n 250 adu karanna".
+    word_math = re.search(
+        r"\b(\d+(?:\.\d+)?)\s+n\s+(\d+(?:\.\d+)?)\s+(adu)\b",
+        lower)
+    if not word_math:
+        word_math = re.search(
+            r"\b(\d+(?:\.\d+)?)\s+(?:saha|and)\s+"
+            r"(\d+(?:\.\d+)?)\s+(ekathu|adu)\b", lower)
+    if not word_math:
+        word_math = re.search(
+            r"\b(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(ekathu)\b",
+            lower)
+    if word_math:
+        a, b = float(word_math.group(1)), float(word_math.group(2))
+        result = a + b if word_math.group(3) == "ekathu" else a - b
+        shown = str(int(result)) if result == int(result) else ("%g" % result)
+        return language.pick(lang, "පිළිතුර %s." % shown,
+                             "Pilithura %s." % shown,
+                             "The answer is %s." % shown)
+    # Simple arithmetic, fully offline, chained too: "3 * 3 * 3".
+    expr = re.search(
+        r"\d+(?:\.\d+)?(?:\s*[+\-*/x]\s*\d+(?:\.\d+)?)+", lower)
+    if expr:
+        tokens = re.findall(r"\d+(?:\.\d+)?|[+\-*/x]", expr.group(0))
+        # x and / first, then + and - (normal precedence).
+        values = [float(tokens[0])]
+        ops = []
+        for i in range(1, len(tokens), 2):
+            op, num = tokens[i], float(tokens[i + 1])
+            if op in ("*", "x", "/"):
+                if op == "/" and num == 0:
+                    return language.pick(
+                        lang, "බිංදුවෙන් බෙදන්න බැහැ.",
+                        "Binduwen bedanna ba.",
+                        "You can't divide by zero.")
+                values[-1] = values[-1] * num if op != "/" else values[-1] / num
+            else:
+                ops.append(op)
+                values.append(num)
+        result = values[0]
+        for op, num in zip(ops, values[1:]):
+            result = result + num if op == "+" else result - num
+        shown = str(int(result)) if result == int(result) else ("%g" % result)
         return language.pick(
             lang, "පිළිතුර %s." % shown, "Pilithura %s." % shown,
             "The answer is %s." % shown)

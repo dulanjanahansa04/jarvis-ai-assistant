@@ -301,10 +301,36 @@ def list_text(lang=language.SINGLISH):
 
 
 def read_text(action, lang=language.SINGLISH):
+    """Viewing an action: state its real status, never re-announce
+    it as newly created, and only ask for approval when pending."""
     if action.get("status") == "approved_ready":
         return _ready_text(action, lang, already=True)
     if action.get("status") == "pending_approval":
-        return summary_text(action, lang)
+        pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+        target = (" -> %s" % action["target"]) \
+            if action.get("target") else ""
+        return pick(
+            "Action #%d [pending_approval] %s%s: %s\n\n%s\n\n"
+            "මේක තාම publish/send වෙලා නැහැ. Approve ✅ හරි "
+            "Reject ❌ හරි ඔබන්න, නැත්නම් 'action %d allow "
+            "karanna' / 'action %d epa' කියන්න."
+            % (action["id"], _kind_label(action, lang), target,
+               action["title"], action["content"],
+               action["id"], action["id"]),
+            "Action #%d [pending_approval] %s%s: %s\n\n%s\n\n"
+            "Meka thama publish/send wela na. Approve ✅ hari "
+            "Reject ❌ hari obanna, nathnam 'action %d allow "
+            "karanna' / 'action %d epa' kiyanna."
+            % (action["id"], _kind_label(action, lang), target,
+               action["title"], action["content"],
+               action["id"], action["id"]),
+            "Action #%d [pending_approval] %s%s: %s\n\n%s\n\n"
+            "Not published or sent yet. Tap Approve ✅ or "
+            "Reject ❌, or say 'action %d allow karanna' / "
+            "'action %d epa'."
+            % (action["id"], _kind_label(action, lang), target,
+               action["title"], action["content"],
+               action["id"], action["id"]))
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
     return pick(
         "Action #%d [%s]: %s\n\n%s\n\nමේක publish/send වෙලා නැහැ."
