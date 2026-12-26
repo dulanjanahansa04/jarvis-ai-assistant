@@ -122,7 +122,7 @@ def handle(command):
         return pick("ඔව්? 'උදව්' කියලා type කරන්න.",
                     "Ow? 'udaw' kiyala type karanna.",
                     "Yes? Type 'help' to see what I can do.")
-    if lower in {"exit", "quit", "bye", "nawaththanna", "නවත්තන්න"}:
+    if lower in {"exit", "quit", "nawaththanna", "නවත්තන්න"}:
         return "EXIT"
     if lower in {"help", "udaw", "උදව්", "udawwak"}:
         return HELP[lang]
@@ -151,7 +151,8 @@ def handle(command):
 
     match = re.match(r"what is my (.+?)\??$", text, re.IGNORECASE)
     if not match:
-        match = re.match(r"mage (.+?) mokakda\??$", text, re.IGNORECASE)
+        match = re.match(r"mage (.+?) (?:mokakda|mokadda)\??$", text,
+                         re.IGNORECASE)
     if not match:
         match = re.match(r"මගේ (.+?) මොකක්ද\??$", text)
     if match:
@@ -296,6 +297,70 @@ def handle(command):
             "https://www.google.com/search?q=" + query.replace(" ", "+"))
         return pick("'%s' හොයනවා..." % query, "'%s' hoyanawa..." % query,
                     "Searching for '%s'..." % query)
+
+    # --- fuzzy intents: word order / extra words still match ---
+    words = set(re.findall(r"[a-z']+", lower))
+    if "welawa" in lower or "වෙලාව" in lower or (
+            "time" in words and "what" in words):
+        return _time_reply(lang)
+    if "dinaya" in lower or "දිනය" in lower or "kawadda" in lower or (
+            "date" in words and ("what" in words or "today" in words)):
+        return _date_reply(lang)
+    if "reminder" in lower and any(
+            w in lower for w in ("balanna", "penwanna", "show", "list",
+                                 "බලන්න")):
+        items = memory.all_reminders()
+        if not items:
+            return pick("Reminders මුකුත් නැහැ.", "Reminders mukuth na.",
+                        "No reminders saved.")
+        return "\n".join(
+            "%d. %s" % (i, item.get("text", ""))
+            for i, item in enumerate(items, 1))
+    if ("satahan" in lower or "සටහන්" in lower or "notes" in words) \
+            and any(w in lower for w in ("balanna", "penwanna", "show",
+                                         "බලන්න")):
+        notes = memory.all_notes()
+        if not notes:
+            return pick("සටහන් මුකුත් නැහැ.", "Satahan mukuth na.",
+                        "No notes saved yet.")
+        return "\n".join("%d. %s" % (i, n) for i, n in enumerate(notes, 1))
+    if "diagnose" in lower or "selftest" in lower:
+        lines = health.diagnose()
+        lines.append("Internet: %s" % (
+            "online" if is_online() else "offline (core still works)"))
+        return pick("මගේ check එක:\n", "Mage check eka:\n",
+                    "Self-check:\n") + "\n".join("- " + l for l in lines)
+    if "privacy" in lower or "පෞද්ගලික" in lower:
+        return pick(
+            "ඔබේ දේවල් ඔබේම device එකේ විතරයි තියෙන්නේ. මම "
+            "telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ, "
+            "camera එකෙන් මුහුණු ගන්නේ නැහැ. ඔබ කියන දේ විතරයි "
+            "මම මතක තියාගන්නේ.",
+            "Oyage dewal oyagema device eke witharai thiyenne. Mama "
+            "telemetry yawanne na, social media hoyanne na, camera "
+            "eken muhunu ganne na. Oya kiyana de witharai mama "
+            "mathaka thiyaganne.",
+            "Your data stays on your own device. No telemetry, no "
+            "social-media searching, no face capture. I only "
+            "remember what you tell me to remember.")
+    if "model" in words and any(
+            w in lower for w in ("mokakda", "mokadda", "what", "which",
+                                 "balanna", "wisthara")):
+        return pick("AI model එක: ", "AI model eka: ",
+                    "AI model: ") + model.status()
+    if "status" in words and any(
+            w in lower for w in ("mokakda", "what", "balanna", "check")):
+        if is_online():
+            return pick("Online. සියලුම commands වැඩ කරනවා.",
+                        "Online. Siyaluma commands wada karanawa.",
+                        "Online. All commands are available.")
+        return pick(
+            "Offline. ඒත් මගේ ප්‍රධාන වැඩ සියල්ල වැඩ කරනවා.",
+            "Offline. Eth mage pradhana wada siyalla wada karanawa.",
+            "Offline. Core commands still work.")
+    if ("udaw" in lower or "උදව්" in lower) and "puluwanda" not in lower \
+            and "පුළුවන්ද" not in lower:
+        return HELP[lang]
 
     # --- conversation: rule brain first, then plugged-in model ---
     answer = brain.reply(text, lang)

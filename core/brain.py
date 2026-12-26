@@ -15,17 +15,43 @@ from core import language, memory
 _GREETINGS = {
     "hello", "hi", "hey", "ayubowan", "ආයුබෝවන්", "හායි",
     "suba udasanak", "suba dawasak", "good morning", "good evening",
-    "good night", "suba raathriyak",
+    "good night", "suba raathriyak", "suba rathriyak",
+    "suba sandawak", "සුබ උදෑසනක්", "සුබ දවසක්", "සුබ රාත්‍රියක්",
+    "සුබ සැන්දෑවක්",
 }
-_THANKS = {"thanks", "thank you", "sthuthi", "bohoma sthuthi", "ස්තුතියි",
-           "බොහොම ස්තුතියි"}
-_HOW_ARE_YOU = ("kohomada", "how are you", "කොහොමද", "kohoma da")
+_THANKS = ("thanks", "thank you", "sthuthi", "ස්තුතියි")
+_HOW_ARE_YOU = ("kohomada", "how are you", "කොහොමද", "kohoma da",
+                "oyata kohomada", "oya kohomada", "ඔයාට කොහොමද",
+                "ඔයා කොහොමද")
+# "I'm fine / great" answers, e.g. Dulanjan's live-test "Hodai".
+_FINE = {"hodai", "hondai", "hodaai", "niyamayi", "niyamai", "supiri",
+         "maru", "ela", "fine", "good", "great", "i am fine",
+         "i'm fine", "mamath hodai", "mama hodai", "හොඳයි", "නියමයි",
+         "සුපිරි", "මමත් හොඳයි"}
+_BYE = ("bye", "parissamin inna", "parissamin yanna", "see you",
+        "good bye", "goodbye", "පරිස්සමින් ඉන්න", "පරිස්සමින් යන්න",
+        "ayeth hamuwemu", "ආයෙත් හමුවෙමු")
 _WHO_ARE_YOU = ("oya kawda", "oya kawuda", "who are you", "ඔයා කවුද",
-                "oya mokakda")
+                "oya mokakda", "oyage nama mokakda", "oyage nama mokadda",
+                "your name", "ඔයාගේ නම මොකක්ද", "ඔයාගේ නම")
+_WHAT_DO_YOU_DO = ("oya mokakda karanne", "oya monawada karanne",
+                   "mokakda oya karanne", "what do you do",
+                   "ඔයා මොකක්ද කරන්නේ", "ඔයා මොනවද කරන්නේ")
 _WHAT_CAN_YOU_DO = ("mokakda karanna puluwan", "what can you do",
-                    "oya monawada karanne", "ඔයාට මොනවද කරන්න පුළුවන්")
-_JOKE = ("joke ekak", "tell me a joke", "හිනා යන්න", "joke")
-_NAME_ASK = ("mage nama mokakda", "what is my name", "මගේ නම මොකක්ද")
+                    "karanna puluwan dewal", "karanna puluwan monawada",
+                    "puluwan dewal monawada", "udaw karanna puluwanda",
+                    "mata udaw karanna", "can you help",
+                    "ඔයාට මොනවද කරන්න පුළුවන්",
+                    "කරන්න පුළුවන් දේවල්", "මට උදව් කරන්න පුළුවන්ද")
+_SMART = ("oya smart da", "oya smartda", "are you smart", "oya dakshada",
+          "ඔයා දක්ෂද")
+_LOVE = ("mata adarei", "mama oyata adarei", "i love you", "adarei",
+         "මට ආදරෙයි", "මම ඔයාට ආදරෙයි")
+_JOKE = ("joke ekak", "tell me a joke", "හිනා යන්න", "joke",
+         "විහිළුවක්")
+_STORY = ("kathawak kiyanna", "kathawak", "tell me a story", "කතාවක්")
+_NAME_ASK = ("mage nama mokakda", "mage nama mokadda", "what is my name",
+             "මගේ නම මොකක්ද")
 
 
 def _day_part_reply(lang):
@@ -57,12 +83,29 @@ def reply(text, lang=None):
             % (greet, suffix),
             "%s%s. I'm JARVIS. How can I help?" % (greet, suffix),
         )
-    if lower in _THANKS:
+    if any(p in lower for p in _THANKS):
         return language.pick(
             lang,
-            "ඔබව සාදරයෙන් පිළිගන්නවා. තව මොනවා හරි ඕනද?",
-            "Hari, kamak na. Thawa monawa hari oneda?",
-            "You're welcome. Anything else?",
+            "ඔබව සාදරයෙන් පිළිගන්නවා%s. තව මොනවා හරි ඕනද?" % suffix,
+            "Hari%s, kamak na. Thawa monawa hari oneda?" % suffix,
+            "You're welcome%s. Anything else?" % suffix,
+        )
+    if lower in _FINE or lower.startswith(("hodai", "hondai", "niyamayi",
+                                           "හොඳයි")):
+        return language.pick(
+            lang,
+            "ඒක අහන්න ලැබීම සතුටක්%s. අද මම ඔබට මොනවද කරලා දෙන්නේ?"
+            % suffix,
+            "Eka ahanna labima sathutak%s. Ada mama oyata monawada "
+            "karala denne?" % suffix,
+            "Glad to hear that%s. What can I do for you today?" % suffix,
+        )
+    if any(p in lower for p in _BYE):
+        return language.pick(
+            lang,
+            "පරිස්සමින් ඉන්න%s. ආයෙත් හමුවෙමු!" % suffix,
+            "Parissamin inna%s. Ayeth hamuwemu!" % suffix,
+            "Take care%s. See you again!" % suffix,
         )
     if any(p in lower for p in _HOW_ARE_YOU):
         return language.pick(
@@ -81,15 +124,68 @@ def reply(text, lang=None):
             "I'm JARVIS, your private personal assistant. I run on "
             "your own device and don't send your things anywhere.",
         )
+    if any(p in lower for p in _WHAT_DO_YOU_DO):
+        return language.pick(
+            lang,
+            "මම ඔබේ පෞද්ගලික සහායකයා%s. වෙලාවයි දිනයයි කියනවා, "
+            "සටහන් සහ reminders තියාගන්නවා, ඔබ කියන දේවල් මතක "
+            "තියාගන්නවා. ඔක්කොම internet නැතුවත් වැඩ." % suffix,
+            "Mama oyage personal assistant%s. Welayai dinayai "
+            "kiyanawa, satahan saha reminders thiyagannawa, oya "
+            "kiyana dewal mathaka thiyagannawa. Okkoma internet "
+            "nathuwath wada." % suffix,
+            "I'm your personal assistant%s. I tell the time and "
+            "date, keep notes and reminders, and remember what you "
+            "tell me - all offline too." % suffix,
+        )
     if any(p in lower for p in _WHAT_CAN_YOU_DO):
         return language.pick(
             lang,
-            "මට වෙලාව, දිනය, සටහන්, මතක තබා ගැනීම් සහ reminders "
-            "කරන්න පුළුවන්. 'උදව්' කියලා type කරන්න.",
-            "Mata welawa, dinaya, satahan, mathaka thiyaganna dewal "
-            "saha reminders karanna puluwan. 'udaw' kiyala type karanna.",
-            "I can do time, date, notes, remembering facts and "
-            "reminders. Type 'help' to see everything.",
+            "මට කරන්න පුළුවන් දේවල්:\n"
+            "- වෙලාව සහ දිනය කියන්න ('වෙලාව', 'දිනය')\n"
+            "- දේවල් මතක තියාගන්න ('මගේ නම ... මතක තියන්න')\n"
+            "- සටහන් දාන්න සහ බලන්න ('සටහන ...', 'සටහන්')\n"
+            "- reminders දාන්න සහ බලන්න ('මතක් කරන්න ...')\n"
+            "- ගණන් හදන්න ('12 + 5 කීයද')\n"
+            "- කතා කරන්න, joke එකක් කියන්න\n"
+            "සම්පූර්ණ ලැයිස්තුවට 'උදව්' කියලා type කරන්න.",
+            "Mata karanna puluwan dewal:\n"
+            "- Welawa saha dinaya kiyanna ('welawa', 'dinaya')\n"
+            "- Dewal mathaka thiyaganna ('mage nama ... mathaka "
+            "thiyanna')\n"
+            "- Satahan danna saha balanna ('satahana ...', 'satahan')\n"
+            "- Reminders danna saha balanna ('mathak karanna ...')\n"
+            "- Ganan hadanna ('12 + 5 kiyada')\n"
+            "- Katha karanna, joke ekak kiyanna\n"
+            "Sampurna list ekata 'udaw' kiyala type karanna.",
+            "Things I can do:\n"
+            "- Tell the time and date ('time', 'date')\n"
+            "- Remember things ('remember my name is ...')\n"
+            "- Save and show notes ('note ...', 'notes')\n"
+            "- Save and show reminders ('remind me ...')\n"
+            "- Do arithmetic ('12 + 5')\n"
+            "- Chat and tell a joke\n"
+            "Type 'help' for the full list.",
+        )
+    if any(p in lower for p in _SMART):
+        return language.pick(
+            lang,
+            "මම තාම ඉගෙන ගන්න ගමන්%s. ඔබ මට කියන දේවල් මතක "
+            "තියාගෙන, ටිකෙන් ටික දක්ෂ වෙනවා." % suffix,
+            "Mama thama igena ganna gaman%s. Oya mata kiyana dewal "
+            "mathaka thiyagena, tiken tika daksha wenawa." % suffix,
+            "I'm still learning%s. I remember what you tell me and "
+            "get smarter little by little." % suffix,
+        )
+    if any(p in lower for p in _LOVE):
+        return language.pick(
+            lang,
+            "ස්තුතියි%s, ඒක අහන්න සතුටක්. මම හැමදාම ඔබේ පැත්තේ "
+            "ඉන්නවා, උදව් කරන්න ලෑස්තියි." % suffix,
+            "Sthuthi%s, eka ahanna sathutak. Mama hamadama oyage "
+            "paththe innawa, udaw karanna lasthiyi." % suffix,
+            "Thank you%s, that's kind. I'm always on your side and "
+            "ready to help." % suffix,
         )
     if any(p in lower for p in _NAME_ASK):
         if name:
@@ -112,6 +208,22 @@ def reply(text, lang=None):
             "Computer eka doctor kenek gawata giya. Ai? Virus ekak "
             "hadila! 😄",
             "Why did the computer go to the doctor? It had a virus! 😄",
+        )
+    if any(p in lower for p in _STORY):
+        return language.pick(
+            lang,
+            "එකෝමත් එක කාලෙක, පුංචි ගමක හිටියා තමන්ගේම සහායකයෙක් "
+            "හදන්න හීන දැකපු තරුණයෙක්. එයා ටිකෙන් ටික, දවසින් දවස "
+            "ඒ හීනය හැබෑ කළා. ඒ තරුණයා ඔබයි%s. කතාව තාම ඉවර නැහැ."
+            % suffix,
+            "Ekomath eka kaleka, punchii gamaka hitiya thamangema "
+            "sahayakayek hadanna heena dakapu tharunayek. Eya tiken "
+            "tika, dawasin dawasa e heenaya haba kala. E tharunaya "
+            "oyai%s. Kathawa thama iwara na." % suffix,
+            "Once there was a young man in a small village who "
+            "dreamed of building his own assistant. Little by "
+            "little, day by day, he made it real. That young man is "
+            "you%s. The story isn't finished yet." % suffix,
         )
     # Simple arithmetic, fully offline: "12 + 5", "10*3 kiyada"
     match = re.search(r"(\d+(?:\.\d+)?)\s*([+\-*/x])\s*(\d+(?:\.\d+)?)",
@@ -139,9 +251,15 @@ def fallback(text, lang=None):
     lang = lang or language.detect(text)
     return language.pick(
         lang,
-        "ඒක මට තාම තේරෙන්නේ නැහැ. 'උදව්' කියලා type කරලා මට "
-        "කරන්න පුළුවන් දේවල් බලන්න.",
-        "Eka mata thama therenne na. 'udaw' kiyala type karala mata "
-        "karanna puluwan dewal balanna.",
-        "I don't understand that yet. Type 'help' to see what I can do.",
+        "ඒක මට තාම තේරෙන්නේ නැහැ, ඒත් මම ඉගෙන ගන්න ගමන්. "
+        "මේ වගේ දෙයක් අහලා බලන්න: 'වෙලාව කීයද', 'ඔයාට කරන්න "
+        "පුළුවන් දේවල් මොනවද', 'joke එකක් කියන්න'. නැත්නම් "
+        "'උදව්' කියලා type කරන්න.",
+        "Eka mata thama therenne na, eth mama igena ganna gaman. "
+        "Me wage deyak ahala balanna: 'welawa kiyada', 'oyata "
+        "karanna puluwan dewal monawada', 'joke ekak kiyanna'. "
+        "Nathnam 'udaw' kiyala type karanna.",
+        "I don't understand that yet, but I'm learning. Try "
+        "asking: 'what time is it', 'what can you do', or 'tell "
+        "me a joke'. Or type 'help'.",
     )

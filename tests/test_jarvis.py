@@ -79,6 +79,54 @@ class TestCommandsAndBrain(unittest.TestCase):
         self.assertIsNone(brain.reply("quantum chromodynamics please"))
 
 
+class TestSmallTalkAndFuzzy(unittest.TestCase):
+    def test_dulanjan_live_test_messages(self):
+        # Exact messages from his 2026-12-25 phone test.
+        self.assertIn("sathutak", handle("Hodai"))
+        reply = handle("Oyata karanna puluwan dewal monawada?")
+        self.assertIn("karanna puluwan dewal", reply)
+        self.assertIn("welawa", reply.lower())
+        self.assertNotIn("therenne na", reply)
+
+    def test_smalltalk_intents(self):
+        self.assertIn("kamak na", handle("bohoma sthuthi"))
+        self.assertIn("welcome", handle("thank you very much"))
+        self.assertIn("hodai", handle("oyata kohomada"))
+        self.assertIn("JARVIS", handle("oyage nama mokakda"))
+        self.assertIn("assistant", handle("oya mokakda karanne"))
+        self.assertIn("udaw", handle("mata udaw karanna puluwanda"))
+        self.assertIn("igena ganna", handle("oya smart da"))
+        self.assertIn("paththe innawa", handle("mata adarei"))
+        self.assertIn("Take care", handle("bye"))
+        self.assertIn("Parissamin", handle("parissamin inna"))
+        self.assertIn("Virus", handle("joke ekak kiyanna"))
+        self.assertIn("Kathawa", handle("kathawak kiyanna"))
+        self.assertIn("sathutak", handle("niyamayi"))
+        self.assertIn("JARVIS", handle("suba udasanak"))
+
+    def test_smalltalk_sinhala_script(self):
+        reply = handle("හොඳයි")
+        self.assertTrue(any("\u0d80" <= c <= "\u0dff" for c in reply))
+        self.assertIn("කරන්න පුළුවන් දේවල්",
+                      handle("ඔයාට කරන්න පුළුවන් දේවල් මොනවද?"))
+
+    def test_fuzzy_commands(self):
+        self.assertIn("Dan welawa", handle("mata welawa kiyanna puluwanda"))
+        self.assertIn("Ada", handle("ada dinaya mokakda"))
+        self.assertIn("Dan welawa", handle("dan welawa keeyada kiyanna"))
+        self.assertTrue(handle("mage reminders balanna"))
+        self.assertTrue(handle("satahan tika balanna"))
+        self.assertIn("check", handle("diagnose ekak karanna"))
+        self.assertIn("device", handle("privacy eka kohomada"))
+        self.assertIn("model", handle("model eka mokakda").lower())
+        self.assertIn("Mata karanna puluwan", handle("udawwak denna"))
+
+    def test_friendlier_fallback_suggests_examples(self):
+        reply = handle("xyzzy plugh mata")
+        self.assertIn("therenne na", reply)
+        self.assertIn("welawa kiyada", reply)
+
+
 class TestMemoryNotesReminders(unittest.TestCase):
     def test_remember_recall_forget_singlish(self):
         handle("mage nama Dulanjan mathaka thiyanna")

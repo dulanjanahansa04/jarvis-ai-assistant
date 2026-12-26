@@ -36,6 +36,8 @@ _SINGLISH_WORDS = {
     "dan", "passe", "kalin", "aluth", "parana", "loku", "podi",
     "iwarai", "iwara", "kiyada", "kawda", "kawuda", "monawada",
     "amathaka", "satahana", "satahan", "dinaya", "therenne",
+    "parissamin", "inna", "hondai", "niyamayi", "niyamai", "adarei",
+    "kathawak", "supiri", "sandawak", "rathriyak",
 }
 
 
