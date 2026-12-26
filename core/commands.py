@@ -247,17 +247,27 @@ def _num(value):
 
 
 def _weather_reply(lang, city):
-    """Live weather from Open-Meteo, or an honest failure."""
+    """Live weather (Open-Meteo, wttr.in fallback), honest failure.
+
+    On failure the per-source error detail is included so a live
+    failure can be diagnosed from the reply itself instead of a
+    bare "hoyaganna bari una".
+    """
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
-    result = weather.get_weather(city)
+    result, detail = weather.get_weather_detailed(city)
     if not result:
-        return pick(
+        reply = pick(
             "%s කාලගුණය හොයාගන්න බැරි වුණා. Internet එක බලලා "
             "ආයෙත් අහන්න." % city,
             "%s weather eka hoyaganna bari una. Internet eka "
             "balala ayeth ahanna." % city,
             "I couldn't get the weather for %s. Check the "
             "internet and ask again." % city)
+        if detail:
+            reply += pick(" (හේතුව: %s)" % detail,
+                          " (Hethuwa: %s)" % detail,
+                          " (Reason: %s)" % detail)
+        return reply
     place = result.get("city") or city
     parts = []
     temp = _num(result.get("temperature_c"))

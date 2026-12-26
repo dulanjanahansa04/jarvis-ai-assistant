@@ -357,8 +357,11 @@ thaniyama tool eka use karala, result eka aran uththare denawa:
 
 - **get_weather** - "Dubai wala ada weather eka kohomada?"
   kiuwama Open-Meteo eken (free, API key one na) live weather
-  eka aran uththare denawa. Thaniyama local widiyatath wada
-  karanawa, brain eka nathuwath.
+  eka aran uththare denawa. Dubai wage danna than walata
+  coordinates code eke thiyenawa (geocoding one na). Open-Meteo
+  wada nathnam wttr.in fallback eken gannawa. Dekama fail unoth
+  hethuwa reply ekema pennanawa (diagnose eketh pennanawa).
+  Thaniyama local widiyatath wada karanawa, brain eka nathuwath.
 - **search_internet** - news, prices wage current/factual
   prashna walata thaniyama internet eke hoyala uththare denawa.
 - **get_time** - Dubai welawa/dinaya hariyata gannawa.
@@ -401,7 +404,7 @@ core/models/      rwkv.py / gpt4all.py / api.py (Groq free/DeepSeek) / rule.py
 core/memory.py    permanent memory + katha history (Postgres/file)
 core/proposals.py self-update proposals (Dulanjan approve kaloth witharai apply)
 core/tools.py     Stage 1 tools (weather/search/time/memory/reminders/proposal)
-core/weather.py   live weather (Open-Meteo, keyless)
+core/weather.py   live weather (Open-Meteo + wttr.in fallback, keyless)
 core/search.py    internet search (keyless, JARVIS_SEARCH=off puluwan)
 core/clock.py     Dubai welawa (JARVIS_TZ, default Asia/Dubai)
 core/health.py    diagnose + safe auto-repair

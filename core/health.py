@@ -125,6 +125,23 @@ def diagnose():
     except Exception as exc:  # noqa: BLE001
         report.append("Proposals: PROBLEM (%s)" % exc)
 
+    # Weather sources + last failure reason (diagnose only; no
+    # live lookup here, diagnose must stay fast and offline-safe).
+    try:
+        from core import weather
+        if not weather.enabled():
+            report.append("Weather: OFF (JARVIS_SEARCH=off)")
+        elif weather.last_error():
+            report.append(
+                "Weather: Open-Meteo + wttr.in fallback; anthima "
+                "error eka: %s" % weather.last_error())
+        else:
+            report.append(
+                "Weather: OK (Open-Meteo, wttr.in fallback; "
+                "Dubai coords hardcoded)")
+    except Exception as exc:  # noqa: BLE001
+        report.append("Weather: PROBLEM (%s)" % exc)
+
     root = Path(__file__).resolve().parent.parent
     for rel in ("app.py", "server.py", "core/engine.py",
                 "core/commands.py", "core/brain.py", "core/model.py",

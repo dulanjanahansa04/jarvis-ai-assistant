@@ -1617,8 +1617,8 @@ class TestStage1Tools(unittest.TestCase):
         # Live bug: generic search found no weather. The exact
         # phrase must answer locally from Open-Meteo, with no
         # API/search call at all.
-        with mock.patch("core.weather.get_weather",
-                        return_value=dict(self._FAKE_WEATHER)) \
+        with mock.patch("core.weather.get_weather_detailed",
+                        return_value=(dict(self._FAKE_WEATHER), "")) \
                 as weather_mock, \
                 mock.patch("core.tools.internet_search") \
                 as search_mock:
@@ -1632,15 +1632,22 @@ class TestStage1Tools(unittest.TestCase):
         self.assertNotIn("hoyaganna bari", reply)
 
     def test_weather_failure_is_honest(self):
-        with mock.patch("core.weather.get_weather",
-                        return_value=None):
+        detail = ("Open-Meteo: URLError timed out; "
+                  "wttr.in: URLError timed out")
+        with mock.patch("core.weather.get_weather_detailed",
+                        return_value=(None, detail)):
             reply = handle("Dubai wala ada weather eka kohomada?")
         self.assertIn("hoyaganna bari una", reply)
+        # Error reason rides in the reply so a live failure can
+        # be diagnosed from the screenshot alone.
+        self.assertIn("Hethuwa:", reply)
+        self.assertIn("Open-Meteo: URLError timed out", reply)
+        self.assertIn("wttr.in", reply)
 
     def test_get_weather_tool_for_brain(self):
         # The brain also gets get_weather as a real tool.
-        with mock.patch("core.weather.get_weather",
-                        return_value=dict(self._FAKE_WEATHER)) \
+        with mock.patch("core.weather.get_weather_detailed",
+                        return_value=(dict(self._FAKE_WEATHER), "")) \
                 as weather_mock, \
                 self._run_api([
                     self._tool_call("get_weather",
@@ -1662,50 +1669,115 @@ class TestStage1Tools(unittest.TestCase):
         self.assertEqual(result["temperature_c"], 38.2)
         self.assertEqual(tool_msgs[0]["tool_call_id"], "call_1")
         # Direct execute + honest failure shape.
-        with mock.patch("core.weather.get_weather",
-                        return_value=None):
+        with mock.patch("core.weather.get_weather_detailed",
+                        return_value=(None, "Open-Meteo: boom")):
             failed = json.loads(tools.execute_tool(
                 "get_weather", {"city": "Nowhere"}))
         self.assertFalse(failed["found"])
+        self.assertEqual(failed["error_detail"], "Open-Meteo: boom")
 
     def test_open_meteo_parsing_mocked(self):
-        # Geocoding + forecast JSON -> plain weather dict.
-        replies = [
-            {"results": [{"name": "Dubai",
-                          "country": "United Arab Emirates",
-                          "latitude": 25.27, "longitude": 55.3}]},
-            {"current": {"temperature_2m": 38.2,
-                         "relative_humidity_2m": 30,
-                         "apparent_temperature": 40.1,
-                         "is_day": 1, "weather_code": 0,
-                         "wind_speed_10m": 12.0},
-             "daily": {"weather_code": [0],
-                       "temperature_2m_max": [41.0],
-                       "temperature_2m_min": [29.0],
-                       "precipitation_probability_max": [0]}},
-        ]
+        # Dubai is a known city: hardcoded coords, so exactly
+        # ONE fetch (forecast) and NO geocoding round-trip.
+        forecast = {"current": {"temperature_2m": 38.2,
+                                "relative_humidity_2m": 30,
+                                "apparent_temperature": 40.1,
+                                "is_day": 1, "weather_code": 0,
+                                "wind_speed_10m": 12.0},
+                    "daily": {"weather_code": [0],
+                              "temperature_2m_max": [41.0],
+                              "temperature_2m_min": [29.0],
+                              "precipitation_probability_max": [0]}}
         with mock.patch.dict(os.environ,
                              {"JARVIS_SEARCH": "on"}), \
                 mock.patch("core.weather._fetch_json",
-                           side_effect=replies) as fetch_mock:
+                           return_value=forecast) as fetch_mock:
             result = weather.get_weather("Dubai")
         self.assertEqual(result["city"], "Dubai")
+        self.assertEqual(result["country"],
+                         "United Arab Emirates")
         self.assertEqual(result["temperature_c"], 38.2)
         self.assertEqual(result["condition"], "clear sky")
         self.assertEqual(result["high_c"], 41.0)
         self.assertEqual(result["source"], "Open-Meteo")
         urls = [call[0][0] for call in fetch_mock.call_args_list]
-        self.assertIn("geocoding-api.open-meteo.com", urls[0])
-        self.assertIn("api.open-meteo.com", urls[1])
-        # Unknown city / search off -> honest None, no crash.
+        self.assertEqual(len(urls), 1)  # geocoding skipped
+        self.assertIn("api.open-meteo.com", urls[0])
+        self.assertIn("latitude=25.276987", urls[0])
+        # Unknown city: geocoding finds nothing, wttr.in also
+        # fails -> honest None with BOTH reasons in the detail.
         with mock.patch.dict(os.environ,
                              {"JARVIS_SEARCH": "on"}), \
                 mock.patch("core.weather._fetch_json",
-                           return_value={"results": []}):
-            self.assertIsNone(weather.get_weather("Nowhere"))
+                           side_effect=[{"results": []},
+                                        OSError("blocked")]):
+            result, detail = weather.get_weather_detailed(
+                "Nowhere")
+        self.assertIsNone(result)
+        self.assertIn("Open-Meteo:", detail)
+        self.assertIn("city not found", detail)
+        self.assertIn("wttr.in: OSError blocked", detail)
+        self.assertEqual(weather.last_error(), detail)
         with mock.patch.dict(os.environ,
                              {"JARVIS_SEARCH": "off"}):
             self.assertIsNone(weather.get_weather("Dubai"))
+
+    def test_wttr_fallback_when_open_meteo_fails(self):
+        # Live Render failure: Open-Meteo unreachable there even
+        # though it answers elsewhere. wttr.in format=j1 must
+        # take over and produce the same plain dict shape.
+        wttr = {
+            "current_condition": [{
+                "temp_C": "17", "FeelsLikeC": "15",
+                "humidity": "48", "windspeedKmph": "7",
+                "weatherCode": "113",
+                "weatherDesc": [{"value": "Clear "}]}],
+            "nearest_area": [{
+                "areaName": [{"value": "Dubai"}],
+                "country": [{"value":
+                             "United Arab Emirates"}]}],
+            "weather": [{"maxtempC": "24", "mintempC": "14",
+                         "hourly": [{"chanceofrain": "0"},
+                                    {"chanceofrain": "10"}]}],
+        }
+        with mock.patch.dict(os.environ,
+                             {"JARVIS_SEARCH": "on"}), \
+                mock.patch("core.weather._fetch_json",
+                           side_effect=[OSError("timed out"),
+                                        wttr]) as fetch_mock:
+            result, detail = weather.get_weather_detailed(
+                "Dubai")
+        self.assertEqual(result["source"], "wttr.in")
+        self.assertEqual(result["city"], "Dubai")
+        self.assertEqual(result["temperature_c"], 17.0)
+        self.assertEqual(result["feels_like_c"], 15.0)
+        self.assertEqual(result["condition"], "clear")
+        self.assertEqual(result["high_c"], 24.0)
+        self.assertEqual(result["low_c"], 14.0)
+        self.assertEqual(result["rain_chance_percent"], 10.0)
+        self.assertIn("Open-Meteo: OSError timed out", detail)
+        urls = [call[0][0] for call in fetch_mock.call_args_list]
+        self.assertIn("api.open-meteo.com", urls[0])
+        self.assertIn("wttr.in/Dubai?format=j1", urls[1])
+
+    def test_weather_both_sources_fail_detail(self):
+        with mock.patch.dict(os.environ,
+                             {"JARVIS_SEARCH": "on"}), \
+                mock.patch("core.weather._fetch_json",
+                           side_effect=OSError("no route")):
+            result, detail = weather.get_weather_detailed(
+                "Dubai")
+        self.assertIsNone(result)
+        self.assertIn("Open-Meteo: OSError no route", detail)
+        self.assertIn("wttr.in: OSError no route", detail)
+        # Diagnose surfaces the last weather error, no live call.
+        from core import health
+        with mock.patch.dict(os.environ,
+                             {"JARVIS_SEARCH": "on"}):
+            lines = health.diagnose()
+        self.assertTrue(any("Weather:" in line
+                            and "no route" in line
+                            for line in lines), lines)
 
     def test_fact_recall_beats_date_intent(self):
         # Live bug: "mage gym time eka kawadda?" answered the

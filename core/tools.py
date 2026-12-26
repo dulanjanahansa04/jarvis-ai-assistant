@@ -154,12 +154,14 @@ def _search_internet(args, lang):
 
 def _get_weather(args, lang):
     city = _clean(args.get("city"), _MAX_CITY) or weather.default_city()
-    result = weather.get_weather(city)
+    result, detail = weather.get_weather_detailed(city)
     if not result:
         return {"city": city, "found": False,
+                "error_detail": detail,
                 "note": "Weather lookup failed (offline, unknown "
                         "city, or search disabled). Say so "
-                        "honestly; do not invent a forecast."}
+                        "honestly, include the error_detail reason, "
+                        "and do not invent a forecast."}
     result = dict(result)
     result["found"] = True
     return result

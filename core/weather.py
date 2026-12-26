@@ -1,15 +1,26 @@
-"""Live weather for JARVIS - free, keyless (Open-Meteo).
+"""Live weather for JARVIS - free, keyless (Open-Meteo + wttr.in).
 
 Live bug 2026-12-26: "Dubai wala ada weather eka kohomada?" went
 to generic internet search (DuckDuckGo/Wikipedia), which has no
 live weather answer, so JARVIS said it could not find it. Weather
-now has its own source: Open-Meteo geocoding + forecast, no API
-key, urllib only, Python 3.8 compatible.
+now has its own sources, no API key, urllib only, Python 3.8
+compatible:
+
+1. Open-Meteo forecast. Known cities (Dubai first - where
+   Dulanjan is) use hardcoded coordinates, so no geocoding
+   round-trip is needed; other cities are geocoded first.
+2. wttr.in (format=j1) as a fallback when Open-Meteo times out,
+   is blocked, or returns no usable data - the live Render
+   server failed Open-Meteo even though it answers fine from
+   other machines, so one source is not enough.
 
 Privacy: only the city name is sent. JARVIS_SEARCH=off disables
 weather lookups too, same as internet search. Every failure
 (offline, timeout, unknown city) returns None so callers can say
-so honestly instead of inventing a forecast. Never crashes.
+so honestly instead of inventing a forecast, and
+get_weather_detailed() also returns the per-source error reason
+so the failure reply / diagnose can show WHY it failed.
+Never crashes.
 """
 
 import json
@@ -17,9 +28,40 @@ import os
 import urllib.parse
 import urllib.request
 
-_TIMEOUT = 4.0
-_USER_AGENT = "JARVIS-Assistant/1.0 (personal assistant; contact: local)"
+# Generous per-request timeout: the free Render instance is slow
+# to wake and its outbound calls can crawl; 4s was not enough.
+_TIMEOUT = 8.0
+_USER_AGENT = ("Mozilla/5.0 (compatible; JARVIS-Assistant/1.0; "
+               "+https://github.com/dulanjanahansa04/"
+               "jarvis-ai-assistant)")
 DEFAULT_CITY = "Dubai"  # where Dulanjan is; JARVIS_CITY overrides
+
+# Known cities -> (display name, country, latitude, longitude).
+# Skipping geocoding removes one whole round-trip (and one whole
+# failure point) for the places Dulanjan actually asks about.
+KNOWN_CITIES = {
+    "dubai": ("Dubai", "United Arab Emirates", 25.276987, 55.296249),
+    "abu dhabi": ("Abu Dhabi", "United Arab Emirates",
+                  24.453884, 54.377344),
+    "sharjah": ("Sharjah", "United Arab Emirates",
+                25.346255, 55.420931),
+    "ajman": ("Ajman", "United Arab Emirates", 25.405216, 55.513643),
+    "ras al khaimah": ("Ras Al Khaimah", "United Arab Emirates",
+                       25.789531, 55.943202),
+    "fujairah": ("Fujairah", "United Arab Emirates",
+                 25.128807, 56.326483),
+    "al ain": ("Al Ain", "United Arab Emirates", 24.207500, 55.744722),
+    "colombo": ("Colombo", "Sri Lanka", 6.927079, 79.861244),
+    "galle": ("Galle", "Sri Lanka", 6.053519, 80.220978),
+    "kandy": ("Kandy", "Sri Lanka", 7.290572, 80.633728),
+    "nuwara eliya": ("Nuwara Eliya", "Sri Lanka", 6.949722, 80.789117),
+    "negombo": ("Negombo", "Sri Lanka", 7.208348, 79.835831),
+    "jaffna": ("Jaffna", "Sri Lanka", 9.661498, 80.025546),
+    "kurunegala": ("Kurunegala", "Sri Lanka", 7.486303, 80.364719),
+    "anuradhapura": ("Anuradhapura", "Sri Lanka", 8.311400, 80.403700),
+    "matara": ("Matara", "Sri Lanka", 5.954890, 80.555000),
+    "trincomalee": ("Trincomalee", "Sri Lanka", 8.587400, 81.215200),
+}
 
 # WMO weather interpretation codes -> short English condition.
 # The brain/local reply wraps this in Dulanjan's language.
@@ -54,6 +96,9 @@ _CONDITIONS = {
     99: "thunderstorm with hail",
 }
 
+# Last failure detail, for diagnose ("weather: last error ...").
+_last_error = ""
+
 
 def enabled():
     """Weather is on unless JARVIS_SEARCH=off (or 0/no/false)."""
@@ -63,6 +108,11 @@ def enabled():
 
 def default_city():
     return os.environ.get("JARVIS_CITY", "").strip() or DEFAULT_CITY
+
+
+def last_error():
+    """Per-source reason the last lookup failed ("" if none)."""
+    return _last_error
 
 
 def _fetch_json(url):
@@ -106,32 +156,41 @@ def _first(values):
     return None
 
 
-def get_weather(city=None):
-    """Current weather for `city` (default Dubai) or None.
-
-    Returns a plain dict the tool layer / local reply can format:
-    city, country, temperature_c, feels_like_c, humidity_percent,
-    wind_kmh, condition, high_c, low_c, rain_chance_percent,
-    source. Unknown city / offline / bad reply -> None.
-    """
-    if not enabled():
-        return None
-    city = (city or "").strip() or default_city()
+def _num(value):
     try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _error_text(source, exc):
+    """Short, safe one-line reason: 'Open-Meteo: URLError ...'."""
+    text = "%s: %s %s" % (source, type(exc).__name__, exc)
+    return " ".join(text.split())[:160]
+
+
+def _open_meteo(city):
+    """Open-Meteo result dict; raises on any failure."""
+    known = KNOWN_CITIES.get(city.strip().lower())
+    if known:
+        name, country, latitude, longitude = known
+    else:
         place = _geocode(city)
         if not place:
-            return None
-        data = _forecast(place["latitude"], place["longitude"])
-    except Exception:
-        return None  # offline / timeout / bad reply: honest None
+            raise LookupError("city not found: %s" % city)
+        name = place.get("name") or city
+        country = place.get("country") or ""
+        latitude = place["latitude"]
+        longitude = place["longitude"]
+    data = _forecast(latitude, longitude)
     current = data.get("current") or {}
     daily = data.get("daily") or {}
     if current.get("temperature_2m") is None:
-        return None
+        raise LookupError("no current temperature in reply")
     code = current.get("weather_code")
     return {
-        "city": place.get("name") or city,
-        "country": place.get("country") or "",
+        "city": name,
+        "country": country,
         "temperature_c": current.get("temperature_2m"),
         "feels_like_c": current.get("apparent_temperature"),
         "humidity_percent": current.get("relative_humidity_2m"),
@@ -144,3 +203,83 @@ def get_weather(city=None):
             daily.get("precipitation_probability_max")),
         "source": "Open-Meteo",
     }
+
+
+def _wttr(city):
+    """wttr.in format=j1 result dict; raises on any failure."""
+    url = "https://wttr.in/%s?format=j1" % urllib.parse.quote(city)
+    data = _fetch_json(url)
+    current_list = data.get("current_condition") or []
+    if not current_list:
+        raise LookupError("no current condition in reply")
+    current = current_list[0]
+    temperature = _num(current.get("temp_C"))
+    if temperature is None:
+        raise LookupError("no current temperature in reply")
+    area = _first(data.get("nearest_area")) or {}
+    name = (_first(area.get("areaName")) or {}).get("value") or city
+    country = (_first(area.get("country")) or {}).get("value") or ""
+    today = _first(data.get("weather")) or {}
+    rain_chance = None
+    for hour in today.get("hourly") or []:
+        chance = _num(hour.get("chanceofrain"))
+        if chance is not None and (rain_chance is None
+                                   or chance > rain_chance):
+            rain_chance = chance
+    description = (_first(current.get("weatherDesc")) or {}) \
+        .get("value", "").strip().lower()
+    return {
+        "city": name,
+        "country": country,
+        "temperature_c": temperature,
+        "feels_like_c": _num(current.get("FeelsLikeC")),
+        "humidity_percent": _num(current.get("humidity")),
+        "wind_kmh": _num(current.get("windspeedKmph")),
+        "condition": description or "unknown",
+        "weather_code": _num(current.get("weatherCode")),
+        "high_c": _num(today.get("maxtempC")),
+        "low_c": _num(today.get("mintempC")),
+        "rain_chance_percent": rain_chance,
+        "source": "wttr.in",
+    }
+
+
+def get_weather_detailed(city=None):
+    """(result_dict_or_None, error_detail) for `city`.
+
+    Tries Open-Meteo first, then wttr.in. On success the detail
+    is "" (or notes the first source failed, for diagnose). On
+    failure the detail names each source and why it failed, e.g.
+    "Open-Meteo: URLError <urlopen error timed out>; wttr.in: ..."
+    so a live failure can be diagnosed from the reply itself.
+    """
+    global _last_error
+    if not enabled():
+        _last_error = "weather disabled (JARVIS_SEARCH=off)"
+        return None, _last_error
+    city = (city or "").strip() or default_city()
+    errors = []
+    for source, fetch in (("Open-Meteo", _open_meteo),
+                          ("wttr.in", _wttr)):
+        try:
+            result = fetch(city)
+        except Exception as exc:  # offline/timeout/blocked/bad JSON
+            errors.append(_error_text(source, exc))
+            continue
+        _last_error = "; ".join(errors)
+        return result, _last_error
+    _last_error = "; ".join(errors)
+    return None, _last_error
+
+
+def get_weather(city=None):
+    """Current weather for `city` (default Dubai) or None.
+
+    Returns a plain dict the tool layer / local reply can format:
+    city, country, temperature_c, feels_like_c, humidity_percent,
+    wind_kmh, condition, high_c, low_c, rain_chance_percent,
+    source. Unknown city / offline / bad reply -> None; use
+    get_weather_detailed() when the failure reason matters.
+    """
+    result, _detail = get_weather_detailed(city)
+    return result
