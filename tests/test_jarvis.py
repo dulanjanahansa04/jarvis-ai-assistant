@@ -1174,6 +1174,33 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertIn("no markdown fences anywhere", retry)
         self.assertEqual(len(proposals.all_proposals()), 1)
 
+    def test_proposal_content_format_variants(self):
+        # Live 2026-12-26: still syntax line 1 after retry.
+        variants = [
+            "\ufeff  ```python\nimport os\nx = 1\n```",
+            "```python\nimport os\nx = 1\n",  # no closing fence
+            r"import os\n\ndef scan():\n    return []\n",
+            "Here is core/wifi.py:\n```python\nimport os\n"
+            "x = 1\n```\nHope this helps!",
+            "This scans wifi devices.\nimport socket\nx = 1\n",
+            "~~~python\n# wifi\nx = 1\n~~~",
+        ]
+        for content in variants:
+            cleaned = proposals.validate_files(
+                [{"path": "core/wifi.py", "content": content}])
+            compile(cleaned[0]["content"], "core/wifi.py", "exec")
+            self.assertNotIn("```", cleaned[0]["content"])
+
+    def test_proposal_two_retries_then_success(self):
+        payloads = self._brain_replies([
+            self._wifi_json("def broken(:\n"),
+            self._wifi_json("class Broken(:\n"),
+            self._wifi_json(),
+        ])
+        reply = handle("wifi tool eka hadanna")
+        self.assertIn("Proposal #1 haduwa", reply)
+        self.assertEqual(len(payloads), 3)
+
     def test_legacy_offset_ids_approvable_by_shown_number(self):
         self._make("Ekak")
         self._make("Dekak")
@@ -1438,6 +1465,27 @@ class TestFastRecallAndDelay(unittest.TestCase):
                 memory.all_history()
             self.assertEqual(load.call_count, 1)
         memory._cache.update(key=None, data=None, at=0.0)
+
+    def test_db_connection_shared_across_load_save(self):
+        # Fresh connection per load/save = seconds of delay.
+        os.environ["DATABASE_URL"] = "postgresql://u:p@host/db"
+        self.addCleanup(os.environ.pop, "DATABASE_URL", None)
+        fake = mock.MagicMock()
+        fake.closed = False
+        fake.execute.return_value.fetchone.return_value = None
+        memory._drop_conn()
+        self.addCleanup(memory._drop_conn)
+        with mock.patch.dict("sys.modules",
+                             {"psycopg": mock.MagicMock(
+                                 connect=mock.MagicMock(
+                                     return_value=fake))}) as mods:
+            memory._db_load()
+            memory._db_save(memory._empty())
+            memory._db_load()
+            self.assertEqual(mods["psycopg"].connect.call_count, 1)
+            creates = [c for c in fake.execute.call_args_list
+                       if "CREATE TABLE" in str(c)]
+            self.assertEqual(len(creates), 1)
 
 
 if __name__ == "__main__":

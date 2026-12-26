@@ -33,6 +33,7 @@ import os
 import time
 import re
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -144,12 +145,40 @@ def database_url():
     return url
 
 
-def _connect():
-    """Open a Postgres connection. Imported lazily so the offline core
-    never needs the driver; only the cloud server installs it."""
-    import psycopg  # noqa: F401  (in requirements-server.txt)
+# One shared connection for the whole process: opening a fresh
+# Postgres connection (TLS + Neon wake-up) on every load/save was
+# seconds of the reply delay Dulanjan saw 2026-12-26. The server
+# is threaded, so guard it with a lock; on any error drop it and
+# let the next call reconnect.
+_conn = None
+_conn_created_table = False
+_conn_lock = threading.Lock()
 
-    return psycopg.connect(database_url(), connect_timeout=5)
+
+def _connect():
+    """Shared Postgres connection. Imported lazily so the offline
+    core never needs the driver; only the cloud server has it."""
+    global _conn, _conn_created_table
+    if _conn is None or getattr(_conn, "closed", False):
+        import psycopg  # noqa: F401  (in requirements-server.txt)
+        _conn = psycopg.connect(database_url(), connect_timeout=5,
+                                autocommit=True)
+        _conn_created_table = False
+    if not _conn_created_table:
+        _conn.execute(_CREATE_SQL)
+        _conn_created_table = True
+    return _conn
+
+
+def _drop_conn():
+    global _conn, _conn_created_table
+    try:
+        if _conn is not None:
+            _conn.close()
+    except Exception:  # noqa: BLE001
+        pass
+    _conn = None
+    _conn_created_table = False
 
 
 def _warn_db(exc):
@@ -164,9 +193,12 @@ def _warn_db(exc):
 def _db_load():
     """Memory dict from the database, or None if the table is empty."""
     global _db_warned
-    with _connect() as conn:
-        conn.execute(_CREATE_SQL)
-        row = conn.execute(_SELECT_SQL).fetchone()
+    with _conn_lock:
+        try:
+            row = _connect().execute(_SELECT_SQL).fetchone()
+        except Exception:
+            _drop_conn()
+            raise
     _db_warned = False
     if not row:
         return None
@@ -177,9 +209,12 @@ def _db_load():
 def _db_save(data):
     global _db_warned
     payload = json.dumps(data, ensure_ascii=False)
-    with _connect() as conn:
-        conn.execute(_CREATE_SQL)
-        conn.execute(_UPSERT_SQL, (payload,))
+    with _conn_lock:
+        try:
+            _connect().execute(_UPSERT_SQL, (payload,))
+        except Exception:
+            _drop_conn()
+            raise
     _db_warned = False
 
 
@@ -194,7 +229,7 @@ def backend_name():
 # That was a big part of the reply delay Dulanjan saw 2026-12-26.
 # Single-instance app, so caching the document for a few seconds
 # is safe; _save() refreshes it immediately.
-_CACHE_TTL = 15.0
+_CACHE_TTL = 300.0  # single instance; _save refreshes it
 _cache = {"key": None, "at": 0.0, "data": None}
 
 

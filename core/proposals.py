@@ -96,19 +96,60 @@ def _validate_path(path):
 
 
 def _strip_code_fence(content):
-    """Remove a markdown fence wrapping a whole file's content.
+    """Normalize brain file content into plain code.
 
-    The brain often returns file content as ```python ... ```
-    even when told not to; the fence line then fails the Python
-    syntax check at line 1 (live bug 2026-12-26, core/wifi.py).
-    Only a fence wrapping the ENTIRE content is stripped, so a
-    file that legitimately contains fences inside is untouched.
+    Live failures 2026-12-26 (core/wifi.py, syntax line 1) came
+    from Gemini returning content as: markdown fences (with
+    leading spaces/BOM, or no closing fence), prose before the
+    code, or literal \\n escapes instead of real newlines
+    (double-escaped JSON). Clean all of those here.
     """
-    text = content.strip("\n")
-    lines = text.split("\n")
-    if len(lines) >= 2 and lines[0].strip().startswith("```") \
-            and lines[-1].strip() == "```":
-        return "\n".join(lines[1:-1]) + "\n"
+    text = str(content).lstrip("\ufeff").replace("\r\n", "\n")
+    # Double-escaped: literal \n/\t and (almost) no real newlines.
+    if text.count("\n") < 3 and "\\n" in text:
+        text = (text.replace("\\r\\n", "\n").replace("\\n", "\n")
+                .replace("\\t", "\t").replace('\\"', '"'))
+    lines = text.strip("\n").split("\n")
+    # Drop leading blank/fence lines (```python, ```, ~~~py ...).
+    while lines and (not lines[0].strip()
+                     or lines[0].strip().startswith(("```", "~~~"))):
+        lines.pop(0)
+    while lines and (not lines[-1].strip()
+                     or lines[-1].strip().startswith(("```", "~~~"))):
+        lines.pop()
+    return "\n".join(lines) + "\n"
+
+
+_CODE_START = re.compile(
+    r"^\s*(#|import\s|from\s|def\s|class\s|@|\"\"\"|\'\'\')")
+
+
+def _repair_python(content):
+    """Last-resort repair before the syntax check.
+
+    Drop any remaining fence lines, then leading prose lines
+    before the first real code line (import/def/class/#...).
+    Returns content that compiles, or the original if no
+    repair works (the caller then raises the syntax error).
+    """
+    try:
+        compile(content, "<proposal>", "exec")
+        return content
+    except SyntaxError:
+        pass
+    lines = [ln for ln in content.split("\n")
+             if not ln.strip().startswith(("```", "~~~"))]
+    starts = [i for i, ln in enumerate(lines)
+              if _CODE_START.match(ln)] or [0]
+    for i in starts:
+        # Also drop trailing prose lines after the code.
+        for j in range(len(lines), i, -1):
+            candidate = "\n".join(lines[i:j]).strip("\n") + "\n"
+            try:
+                compile(candidate, "<proposal>", "exec")
+                return candidate
+            except SyntaxError:
+                continue
     return content
 
 
@@ -145,6 +186,7 @@ def validate_files(files):
                     "Secrets code eke danna ba, environment eke "
                     "witharai." % path)
         if path.endswith(".py"):
+            content = _repair_python(content)
             try:
                 compile(content, path, "exec")
             except SyntaxError as exc:
@@ -537,7 +579,10 @@ def _generation_messages(request, lang):
         "existing file, include its COMPLETE content with your "
         "change merged in, keeping all existing behaviour; wire the "
         "feature into core/commands.py routing if it needs a chat "
-        "command; keep it small and safe; add a test in "
+        "command; new .py files MUST start with a # comment or an "
+        "import line and contain plain Python only - no prose, "
+        "no markdown fences, no literal \\n escapes; keep it "
+        "small and safe; add a test in "
         "tests/test_jarvis.py only if you can include that whole "
         "file correctly, otherwise skip tests.")
     user = ("Dulanjan's request: %s\n\nCurrent codebase:\n%s"
@@ -635,7 +680,7 @@ def generate_proposal(request, lang=language.SINGLISH):
     # fenced code, Python syntax error) goes back to the brain
     # with the exact error, instead of failing Dulanjan's
     # request outright (live bugs 2026-12-26).
-    for attempt in (1, 2):
+    for attempt in (1, 2, 3):  # up to 2 retries
         try:
             raw = adapter.generate_raw(
                 messages, max_tokens=4000, lang=lang)
@@ -651,7 +696,7 @@ def generate_proposal(request, lang=language.SINGLISH):
             # failures also get the retry.
             validate_files(data.get("files"))
         except ProposalError as exc:
-            if attempt == 2:
+            if attempt == 3:
                 raise
             messages = messages + [
                 {"role": "assistant",
