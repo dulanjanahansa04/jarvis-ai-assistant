@@ -704,6 +704,15 @@ def _is_recall_request(lower):
         return False
     if re.search(r"\bsthuthi\s+kiyanna\s+one\b", lower):
         return False
+    # "gym yanna kalin monada kanna one" - here kalin means
+    # "before" (pre-workout food), not "what did we do before".
+    # The broad kalin.*monada pattern below hijacked it into a
+    # history dump (interface test, 2026-12-27).
+    if re.search(r"\b(gym|workout|exercise)\b.*\bkalin\b.*"
+                 r"\b(kanna|kana|kaama|kama|food|eat)\b", lower) \
+            or re.search(r"(gym|ව්‍යායාම).*කලින්.*(කන්න|කෑම)",
+                         lower):
+        return False
     patterns = (
         r"kalin\b.*\b(monada|monawada|mokakda|mokadda|kare|"
         r"karapu|katha|kiwwe|une)\b",
@@ -1911,6 +1920,40 @@ def _batch_everyday_reply(lang, lower):
             "Check the router label or ask the WiFi owner. On your "
             "own phone that is already connected, WiFi settings "
             "can sometimes show it.")
+    if re.search(r"\b(gym|workout|exercise)\b.*\b(kalin|before)\b.*"
+                 r"\b(kanna|kana|kaama|kama|food|eat)\b", lower) \
+            or re.search(r"\b(kanna|eat)\b.*\b(gym|workout|exercise)\b"
+                         r".*\b(kalin|before)\b", lower) \
+            or re.search(r"(gym|ව්‍යායාම).*කලින්.*(කන්න|කෑම)",
+                         lower):
+        return pick(
+            "Gym යන්න කලින් මෙහෙම කන්න:\n"
+            "- පැය 1-1.5කට කලින්: කෙසෙල් ගෙඩියක් + oats, නැත්නම් "
+            "බත් ටිකක් + බිත්තරයක්/චිකන් ටිකක්.\n"
+            "- විනාඩි 30කට අඩු නම්: කෙසෙල් ගෙඩියක් හරි රටඉඳි "
+            "කීපයක් හරි විතරක් කන්න.\n"
+            "- වතුර බොන්න. තෙල් වැඩි, බර කෑම gym එකට කලින් "
+            "කන්න එපා, බඩට අමාරු වෙන්න පුළුවන්.\n"
+            "Gym එකෙන් පස්සේ protein තියෙන කෑමක් (බිත්තර, "
+            "චිකන්, කිරි) කන්න.",
+            "Gym yanna kalin mehema kanna:\n"
+            "- Paya 1-1.5kata kalin: kesel gediyak + oats, "
+            "nathnam bath tikak + biththarayak/chicken tikak.\n"
+            "- Winadi 30kata adu nam: kesel gediyak hari "
+            "rataidi keepayak hari witharak kanna.\n"
+            "- Wathura bonna. Thel wadi, bara kaama gym ekata "
+            "kalin kanna epa, badata amarui wenna puluwan.\n"
+            "Gym eken passe protein thiyena kaamak (biththara, "
+            "chicken, kiri) kanna.",
+            "Before the gym, eat like this:\n"
+            "- 1-1.5 hours before: a banana + oats, or some "
+            "rice + an egg / a little chicken.\n"
+            "- Under 30 minutes before: just a banana or a "
+            "few dates.\n"
+            "- Drink water. Avoid heavy, oily food right "
+            "before training; it can upset your stomach.\n"
+            "After the gym, eat something with protein "
+            "(eggs, chicken or milk).")
     if "tool" in lower or "feature" in lower:
         return None
     if re.search(r"\b(recipe|resipi)\b|වට්ටෝරුව", lower):

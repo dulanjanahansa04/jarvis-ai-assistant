@@ -1429,6 +1429,26 @@ class TestKeywordHijackEveryday(_ScenarioBase):
         reply = respond("kalin monada kare")
         self.assertIn("mathakai", reply.lower())
 
+    def test_gym_before_food_not_recall_dump(self):
+        # Exact interface-test phrase: "kalin" = before the
+        # gym, not "what did we do before" (2026-12-27).
+        respond("welawa kiyada")  # seed history
+        reply = respond("gym yanna kalin monada kanna one")
+        self.assertIn("gym yanna kalin", reply.lower())
+        self.assertIn("kesel", reply.lower())
+        self.assertIn("protein", reply.lower())
+        self.assertNotIn("Api kalin katha kale", reply)
+        self.assertNotIn("history eke na", reply.lower())
+        self.assertNotIn("therenne na", reply.lower())
+        for phrase in ("workout ekata kalin monada kanna one",
+                       "gym ekata kalin kana dewal monawada"):
+            reply = respond(phrase)
+            self.assertIn("kesel", reply.lower(), phrase)
+            self.assertNotIn("Api kalin katha kale", reply, phrase)
+        # Genuine recall still works after it.
+        reply = respond("kalin monada kare")
+        self.assertIn("mathakai", reply.lower())
+
     def test_udaw_task_not_help_list(self):
         reply = respond("udaw karala mata sinduwak kiyanna")
         self.assertIn("sinduwak", reply.lower())
