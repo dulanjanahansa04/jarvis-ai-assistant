@@ -24,7 +24,9 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from core import actions, documents, kali, proposals
+from core import actions, documents, kali, photo, proposals
+from core import memory as _memory
+from core.models.base import ModelUnavailable
 from core.engine import respond
 from core.stt import SpeechUnavailable, transcribe_bytes
 
@@ -189,7 +191,7 @@ class Handler(BaseHTTPRequestHandler):
             and parts[3] in {"approve", "reject"})
         is_agent_action = path in {"/api/kali/agent/poll",
                                    "/api/kali/agent/result"}
-        if path not in {"/command", "/api/chat", "/api/transcribe"} \
+        if path not in {"/command", "/api/chat", "/api/transcribe", "/api/photo"} \
                 and not is_proposal_action and not is_kali_action \
                 and not is_action_action and not is_agent_action:
             self._send_json(404, {"error": "not found"})
@@ -247,6 +249,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/transcribe":
             self._transcribe()
+            return
+        if path == "/api/photo":
+            self._photo()
             return
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -316,6 +321,42 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(503, {"error": str(exc)})
             return
         self._send_json(200, {"text": text, "language": language})
+
+    def _photo(self):
+        """POST /api/photo - raw image bytes in, {"reply"} out.
+
+        Token auth like chat (checked in do_POST). Type/size are
+        validated in core/photo.py; the photo is described by
+        the configured Gemini brain and never stored - only the
+        description enters permanent history.
+        """
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._send_json(400, {
+                "error": "Photo ekak ahuwe na. Ayeth photo ekak "
+                         "select karanna."})
+            return
+        if length > photo.MAX_PHOTO_BYTES:
+            self._send_json(413, {
+                "error": "Photo eka wadiya lokui (4 MB walata "
+                         "wadi). Podi photo ekak danna."})
+            return
+        data = self.rfile.read(length)
+        question = self.headers.get("X-Photo-Question", "")
+        try:
+            reply = photo.describe_photo(
+                data, self.headers.get("Content-Type", ""), question)
+        except photo.PhotoError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        except ModelUnavailable as exc:
+            self._send_json(503, {"error": str(exc)})
+            return
+        _memory.add_history("[photo ekak dunna]", reply)
+        self._send_json(200, {"reply": reply})
 
     def log_message(self, *args):  # keep the terminal quiet, no tracking
         pass

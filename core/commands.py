@@ -41,6 +41,7 @@ HELP = {
   kali jobs බලන්න         - Kali agent එකයි jobs ටිකයි බලන්න
   kali job <අංකය> allow karanna - Kali job එක approve කරන්න
   kali job <අංකය> epa     - Kali job එක reject කරන්න
+  + button එකෙන් photo එකක් දාන්න - photo එක කියවලා විස්තර කියන්න
   documents බලන්න          - හදපු documents බලන්න
   document <අංකය> බලන්න   - document එකක් බලන්න/download කරන්න
   actions බලන්න            - draft කරපු posts/messages බලන්න
@@ -78,6 +79,7 @@ HELP = {
   kali jobs balanna        - Kali agent ekai jobs tikai balanna
   kali job <ankaya> allow karanna - Kali job eka approve karanna
   kali job <ankaya> epa    - Kali job eka reject karanna
+  + button eken photo ekak danna - photo eka kiyawala wisthara kiyanna
   documents balanna        - hadapu documents balanna
   document <ankaya> balanna - document ekak balanna/download karanna
   actions balanna          - draft karapu posts/messages balanna
@@ -121,6 +123,7 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   kali jobs                - Kali agent status and jobs
   kali job <number> allow karanna - approve a Kali job
   kali job <number> epa    - reject a Kali job
+  + button, upload a photo - I describe/read it
   documents                - see saved documents
   document <number>        - read/download a document
   actions                  - see drafted posts/messages/emails
@@ -1206,6 +1209,16 @@ def _followup_reply(lang, lower):
             "naththe kiyala kiyanna, nathnam 'udaw' kiyala balanna.",
             "No problem. Tell me which part was unclear and "
             "I'll explain it simply.")
+    if "photo" in lower and any(p in lower for p in (
+            "read karanna", "balanna puluwanda", "wisthara",
+            "dunnoth", "penwanna puluwanda")):
+        return pick(
+            "ඔව්, පුළුවන්. යට තියෙන + button එක ඔබලා photo එක "
+            "දාන්න, මම එකේ තියෙන දේවල් කියවන්නම්.",
+            "Ow, puluwan. Yata thiyena + button eka obala photo "
+            "eka danna, mama eke thiyena dewal kiyawannam.",
+            "Yes. Tap the + button below and upload the photo; "
+            "I'll describe what's in it.")
     if "photo hadanna puluwanda" in lower or \
             "photo ekak hadanna puluwanda" in lower:
         return pick(

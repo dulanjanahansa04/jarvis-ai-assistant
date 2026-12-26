@@ -567,6 +567,70 @@ class TestServer(unittest.TestCase):
         self.assertEqual(data["language"], "si")
         mocked.assert_called_once_with(b"fake-audio")
 
+    def _post_photo(self, body, ctype="image/png", token=None):
+        headers = {"Content-Type": ctype}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        request = urllib.request.Request(
+            "http://127.0.0.1:%d/api/photo" % self.port,
+            data=body, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as r:
+                return r.status, json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read().decode("utf-8"))
+
+    _PNG = b"\x89PNG\r\n\x1a\n" + b"fake-png-body"
+
+    def test_photo_requires_token(self):
+        status, _ = self._post_photo(self._PNG)
+        self.assertEqual(status, 401)
+
+    def test_photo_bad_type_and_empty(self):
+        status, data = self._post_photo(
+            b"not an image", token="test-token-123")
+        self.assertEqual(status, 400)
+        self.assertIn("photo ekak newei", data["error"])
+        status, data = self._post_photo(b"", token="test-token-123")
+        self.assertEqual(status, 400)
+
+    def test_photo_success_mocked_vision(self):
+        with mock.patch.object(
+                self.module.photo, "describe_photo",
+                return_value="Photo eke ballo dennek innawa.") as m:
+            status, data = self._post_photo(
+                self._PNG, token="test-token-123")
+        self.assertEqual(status, 200)
+        self.assertIn("ballo", data["reply"])
+        m.assert_called_once()
+
+    def test_photo_no_key_honest_error(self):
+        from core.models.base import ModelUnavailable
+        with mock.patch.object(
+                self.module.photo, "describe_photo",
+                side_effect=ModelUnavailable(
+                    "API key ekak set karala na.")):
+            status, data = self._post_photo(
+                self._PNG, token="test-token-123")
+        self.assertEqual(status, 503)
+        self.assertIn("API key", data["error"])
+
+    def test_photo_vision_payload_image_url(self):
+        # describe_image sends image_url data URI to the brain.
+        from core.models.api import ApiModel
+        captured = {}
+        def fake_completion(self2, messages, **kw):
+            captured["messages"] = messages
+            return {"content": "Wistharaya hari."}
+        with mock.patch.object(ApiModel, "_completion",
+                               fake_completion):
+            out = ApiModel().describe_image(self._PNG, "image/png")
+        self.assertIn("Wistharaya", out)
+        content = captured["messages"][1]["content"]
+        self.assertEqual(content[1]["type"], "image_url")
+        self.assertTrue(content[1]["image_url"]["url"].startswith(
+            "data:image/png;base64,"))
+
     def test_transcribe_bytes_without_engine_never_crashes(self):
         # Simulate faster-whisper not installed: clear Singlish error.
         with mock.patch.dict(sys.modules, {"faster_whisper": None}):

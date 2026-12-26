@@ -37,6 +37,7 @@
                 display:flex; align-items:center; justify-content:center;
                 background:radial-gradient(circle at 35% 30%,#bfe9ff,#1b7fd4 55%,#0b3a66);
                 color:#fff; font-weight:800; font-size:13px; }
+  .msg img.photoPreview { max-width:100%; border-radius:16px; display:block; }
   .msg { max-width:82%; padding:11px 15px; border-radius:22px; white-space:pre-wrap;
          line-height:1.5; font-size:15.5px; overflow-wrap:anywhere; }
   .me { background:#2c2c31; color:#fff; border-bottom-right-radius:7px; }
@@ -183,11 +184,13 @@
 <div id="chat"></div>
 <div id="proposals"></div>
 <div id="quickBar">
+  <button type="button" class="chip" id="photoChip">📷 photo ekak danna</button>
   <button type="button" class="chip" data-q="udaw">udaw</button>
   <button type="button" class="chip" data-q="Dubai wala ada weather eka kohomada?">weather</button>
   <button type="button" class="chip" data-q="documents balanna">documents</button>
   <button type="button" class="chip" data-q="kalin monada kare?">kalin monada kare?</button>
 </div>
+<input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
 <form id="form">
   <button type="button" id="plusBtn" title="Quick actions" aria-label="Quick actions">+</button>
   <input type="text" id="text" placeholder="Message" autocomplete="off" enterkeyhint="send">
@@ -1198,6 +1201,86 @@ function listenCommand(Rec, lang) {
     }
   });
 }
+
+
+/* ---------- Photo reading (+ button -> upload -> describe) ----------
+   Preview bubble first, then the photo goes to /api/photo with
+   the token header; JARVIS replies with the description. Big
+   phone photos are shrunk on-device (max 1600px JPEG) so the
+   upload stays under the server limit. */
+function addPhotoPreview(url) {
+  const wrap = document.createElement('div');
+  wrap.className = 'rowWrap meWrap';
+  const div = document.createElement('div');
+  div.className = 'msg me';
+  const img = document.createElement('img');
+  img.className = 'photoPreview'; img.src = url; img.alt = 'photo';
+  div.appendChild(img);
+  wrap.appendChild(div);
+  chat.appendChild(wrap);
+  chat.scrollTop = chat.scrollHeight;
+}
+async function shrinkPhoto(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    if (scale >= 1 && file.size <= 3.5 * 1024 * 1024) return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.85)) || file;
+  } catch (e) { return file; }
+}
+async function sendPhoto(file) {
+  if (!file) return;
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
+    add('jarvis', 'Me file eka photo ekak newei wage. JPEG/PNG photo ekak danna.');
+    return;
+  }
+  const blob = await shrinkPhoto(file);
+  addPhotoPreview(URL.createObjectURL(blob));
+  setStatus('Photo eka balanawa...');
+  const post = () => fetch('/api/photo', {
+    method: 'POST',
+    headers: { 'Content-Type': blob.type || 'image/jpeg',
+               ...(token ? { 'Authorization': 'Bearer ' + token } : {}) },
+    body: blob
+  });
+  let res;
+  try {
+    res = await post();
+    if (res.status === 401) {
+      const entered = await askToken();
+      if (!entered) {
+        add('jarvis', 'Token eka dunne na, e nisa photo eka yawwe na. Ayeth try karanna.');
+        setStatus('Online · oyage assistant');
+        return;
+      }
+      token = entered;
+      sessionStorage.setItem('jarvis_token', token);
+      res = await post();
+    }
+  } catch (err) {
+    add('jarvis', 'Server ekata connect wenna bari una. Internet balala ayeth try karanna.');
+    setStatus('Online · oyage assistant');
+    return;
+  }
+  const data = await res.json().catch(() => ({}));
+  const reply = data.reply || data.error ||
+    'Photo eka balanna bari una. Ayeth try karanna.';
+  add('jarvis', reply);
+  setStatus('Online · oyage assistant');
+  speakOut(reply);
+}
+document.getElementById('photoChip').addEventListener('click', () => {
+  document.getElementById('quickBar').classList.remove('open');
+  document.getElementById('photoInput').click();
+});
+document.getElementById('photoInput').addEventListener('change', e => {
+  sendPhoto(e.target.files[0]);
+  e.target.value = '';
+});
 
 add('jarvis', "Ayubowan! Mama JARVIS. 'udaw' kiyala type karanna, nathnam mic eka obala katha karanna.");
 loadProposals();  // pending approval cards from earlier sessions

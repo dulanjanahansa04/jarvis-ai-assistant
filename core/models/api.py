@@ -36,6 +36,7 @@ or tool failure raises ModelUnavailable / returns an error result
 so existing routing (search / teach fallback) still applies.
 """
 
+import base64
 import json
 import os
 import re
@@ -176,6 +177,32 @@ class ApiModel(ModelAdapter):
                 "Could not read the API reply.",
             )
         return reply
+
+    def describe_image(self, data, mime, question=""):
+        """Vision: describe an uploaded photo in Singlish.
+
+        Same key/model/base as chat (live: Gemini flash-lite).
+        The image travels as an image_url data URI, in memory
+        only. No key -> _completion raises the honest
+        ModelUnavailable message; never claim success.
+        """
+        ask = (question or "").strip()[:500] or (
+            "Me photo eke thiyena dewal wisthara karanna: monawada "
+            "penne, text ekak thiyenawanam eka kiyawanna.")
+        messages = [
+            {"role": "system", "content": system_prompt("singlish")},
+            {"role": "user", "content": [
+                {"type": "text", "text": ask},
+                {"type": "image_url", "image_url": {
+                    "url": "data:%s;base64,%s" % (
+                        mime,
+                        base64.b64encode(data).decode("ascii"))}},
+            ]},
+        ]
+        message = self._completion(
+            messages, max_tokens=700, lang="singlish",
+            reasoning="minimal", use_tools=False)
+        return self._content_or_unavailable(message, "singlish")
 
     def generate_raw(self, messages, max_tokens=800,
                      lang="singlish", reasoning="low"):
