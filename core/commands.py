@@ -2218,6 +2218,224 @@ def _career_visa_reply(lang, lower):
         "country? I'll help with your CV and how to apply.")
 
 
+_DESIGN_SERVICE_RE = re.compile(
+    r"\b(design|logo|poster|banner|flyer|photo frame|frame|mug|"
+    r"t-?shirt|business card|visiting card|artwork)\b|"
+    r"ඩිසයින්|ලෝගෝ|පෝස්ටර්|ෆ්‍රේම්")
+
+
+def _design_price_reply(lang, lower):
+    """Design-service price: quote guidance, not a web search.
+
+    "design ekaka price eka kiyada" / "logo design mila" was
+    hijacked by _price_reply, which web-searched "design price"
+    as if it were a shop product and answered with irrelevant
+    results or "shop ekai model ekai kiyanna". A design price
+    is Dulanjan's own quote: it depends on the work, so explain
+    the factors and ask for the details instead of inventing
+    a figure. A draft request mentioning price is not this.
+    """
+    if re.search(r"\b(draft|message|reply|caption)\b", lower):
+        return None
+    if not _DESIGN_SERVICE_RE.search(lower):
+        return None
+    if not re.search(
+            r"\b(price|mila|ganan|kiyada|keeyada|kochchara|"
+            r"charge|rate|how much|cost)\b|මිල|කීයද|කොච්චර",
+            lower):
+        return None
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    return pick(
+        "Design එකකට එකම price එකක් නැහැ - ඒක වැඩේ අනුව "
+        "වෙනස් වෙනවා:\n"
+        "- මොන වගේ design එකක්ද (logo / poster / photo frame / "
+        "mug / T-shirt)\n"
+        "- Size එක සහ print කරනවද, digital විතරද\n"
+        "- කොච්චර අමාරුද, revisions කීයක් දෙනවද\n"
+        "- කොච්චර ඉක්මනට ඕනේද, delivery තියෙනවද\n"
+        "මේ විස්තර ටික කිව්වොත්, customer ට කියන්න හරි "
+        "quote එකක් හදලා දෙන්නම්. හිතලා ගාණක් කියන්නේ නැහැ.",
+        "Design ekakata ekama price ekak na - eka wade anuwa "
+        "wenas wenawa:\n"
+        "- Mona wage design ekakda (logo / poster / photo "
+        "frame / mug / T-shirt)\n"
+        "- Size eka saha print karanawada, digital witharada\n"
+        "- Kochchara amaruda, revisions kiyak denawada\n"
+        "- Kochchara ikmanata oneda, delivery thiyenawada\n"
+        "Me wisthara tika kiwwoth, customer ta kiyanna hari "
+        "quote ekak hadala dennam. Hithala ganak kiyanne na.",
+        "There is no single price for a design - it depends "
+        "on the work:\n"
+        "- What kind of design (logo / poster / photo frame / "
+        "mug / T-shirt)\n"
+        "- Size, and print or digital only\n"
+        "- How complex it is and how many revisions\n"
+        "- How urgent it is, and whether delivery is needed\n"
+        "Tell me those details and I'll draft a fair quote "
+        "for the customer. I won't invent a figure.")
+
+
+def _default_draft_topic(lower):
+    """Customer/YouTube/Facebook/TikTok draft ask, or None.
+
+    Bare asks ("facebook post ekak draft karanna", "tiktok
+    caption ekak hadanna") carry no topic, so the API brain
+    either errored or asked for one and the teach fallback
+    answered. Tool/feature/proposal asks are not drafts.
+    """
+    if re.search(r"\b(tool|feature|proposal|plugin)\b", lower):
+        return None
+    if not re.search(
+            r"\b(draft|hadanna|hadala|liyanna|denna|write|make|"
+            r"create)\b|හදන්න|ලියන්න", lower):
+        return None
+    if re.search(r"\b(customer|client|grahakaya)\b|ග්‍රාහක",
+                 lower) and re.search(
+            r"\b(message|reply|msg)\b|පණිවිඩ", lower):
+        return "customer"
+    if re.search(r"\b(youtube|yt)\b", lower) and re.search(
+            r"\b(title|description|desc|caption|script|video)\b",
+            lower):
+        return "youtube"
+    if re.search(r"\b(tiktok|tik tok)\b", lower) and re.search(
+            r"\b(caption|script|video|post)\b", lower):
+        return "tiktok"
+    if re.search(r"\b(facebook|fb)\b", lower) and re.search(
+            r"\b(post|caption)\b", lower):
+        return "facebook"
+    if re.search(r"\bcustomer\b", lower):
+        return "customer"
+    return None
+
+
+def _default_draft_reply(lang, lower):
+    """A ready default draft as a pending approval action.
+
+    Used only when the API brain could not draft one itself
+    (down / no key), so a topic-specific API draft still wins.
+    The draft is stored pending like any Stage 3 action:
+    nothing is published or sent without Dulanjan's approval.
+    Placeholders ([...]) mark what he fills in; a topic from
+    him gets a personalised version instead.
+    """
+    topic = _default_draft_topic(lower)
+    if topic is None:
+        return None
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    if topic == "customer":
+        kind, title, target = "message", "Customer message", "Customer"
+        content = pick(
+            "ආයුබෝවන්! DHK Graphic එකට message කළාට ස්තුතියි. 🙏\n"
+            "ඔබට ඕනේ design එක ගැන මේ විස්තර ටික එවන්න:\n"
+            "1. මොන වගේ design එකක්ද (logo / photo frame / mug / "
+            "T-shirt / poster)\n"
+            "2. Size එක සහ දාන්න ඕනේ photo/text එක\n"
+            "3. කවදා වෙනකොට ඕනේද\n"
+            "විස්තර ලැබුණාම price එකයි ඉවර වෙන දවසයි කියලා "
+            "confirm කරන්නම්.",
+            "Ayubowan! DHK Graphic ekata message kalata "
+            "sthuthi. 🙏\n"
+            "Oyata one design eka gana me wisthara tika ewanna:\n"
+            "1. Mona wage design ekakda (logo / photo frame / "
+            "mug / T-shirt / poster)\n"
+            "2. Size eka saha danna one photo/text eka\n"
+            "3. Kawada wenakota oneda\n"
+            "Wisthara labunama price ekai iwara wena dawasai "
+            "kiyala confirm karannam.",
+            "Hello! Thank you for messaging DHK Graphic. 🙏\n"
+            "Please send these details about your design:\n"
+            "1. What kind of design (logo / photo frame / mug / "
+            "T-shirt / poster)\n"
+            "2. The size and the photo/text to include\n"
+            "3. When you need it by\n"
+            "Once I have the details I'll confirm the price "
+            "and the completion date.")
+    elif topic == "youtube":
+        kind, title, target = "message", "YouTube title + description", "YouTube"
+        content = pick(
+            "Title options:\n"
+            "1. [Video topic එක] - සම්පූර්ණ විස්තරය\n"
+            "2. මේක බලන්න කලින් දැනගන්න ඕනේ දේවල් | [topic]\n"
+            "3. [topic] ලේසියෙන්ම කරන විදිය\n\n"
+            "Description:\n"
+            "ආයුබෝවන්! මේ video එකේ [topic එක ගැන විස්තරය].\n"
+            "අලුත් videos බලන්න channel එක subscribe කරන්න, "
+            "bell එකත් ඔබන්න. 🔔\n"
+            "ඔබේ අදහස comment එකකින් කියන්න 👇\n"
+            "#DHKGraphic #SriLanka #[topic]",
+            "Title options:\n"
+            "1. [Video topic eka] - sampurna wistharaya\n"
+            "2. Meka balanna kalin danaganna one dewal | [topic]\n"
+            "3. [topic] lesiyenma karana widiya\n\n"
+            "Description:\n"
+            "Ayubowan! Me video eke [topic eka gana wistharaya].\n"
+            "Aluth videos balanna channel eka subscribe karanna, "
+            "bell ekath obanna. 🔔\n"
+            "Oyage adahasa comment ekakin kiyanna 👇\n"
+            "#DHKGraphic #SriLanka #[topic]",
+            "Title options:\n"
+            "1. [Video topic] - full details\n"
+            "2. What to know before you watch | [topic]\n"
+            "3. How to do [topic] the easy way\n\n"
+            "Description:\n"
+            "Hello! In this video, [what the video covers].\n"
+            "Subscribe and tap the bell for new videos. 🔔\n"
+            "Tell me your thoughts in a comment 👇\n"
+            "#DHKGraphic #SriLanka #[topic]")
+    elif topic == "tiktok":
+        kind, title, target = "message", "TikTok caption", "TikTok"
+        content = pick(
+            "මේක දැක්කම ඔයාටත් මෙහෙම හිතුණද? 👀\n"
+            "[Video එක ගැන එක වාක්‍යයක්]\n"
+            "ඔයාගේ අදහස comment එකකින් කියන්න 👇\n"
+            "#fyp #srilanka #dhkgraphic #viral",
+            "Meka dakkama oyatath mehema hithunada? 👀\n"
+            "[Video eka gana eka wakyayak]\n"
+            "Oyage adahasa comment ekakin kiyanna 👇\n"
+            "#fyp #srilanka #dhkgraphic #viral",
+            "Did this make you feel the same way? 👀\n"
+            "[One sentence about the video]\n"
+            "Tell me your thoughts in a comment 👇\n"
+            "#fyp #srilanka #dhkgraphic #viral")
+    else:  # facebook
+        kind, title, target = "facebook_post", "Facebook post", "Facebook"
+        content = pick(
+            "සමහර දවස් වලට හිතට දැනෙන්නේ, කවුරුත් අපිව "
+            "තේරුම් ගන්නේ නැහැ කියලා. ඒත් මතක තියාගන්න - "
+            "ඔයාගේ වටිනාකම තීරණය වෙන්නේ අනිත් අයගේ "
+            "අදහස් වලින් නෙවෙයි. ❤️\n"
+            "ඔයාටත් මෙහෙම හිතිලා තියෙනවද? Comment එකකින් "
+            "කියන්න 👇\n"
+            "#MythicalHeart #HeartTouchingWords",
+            "Samahara dawas walata hithata danenne, kawuruth "
+            "apiwa therum ganne na kiyala. Eth mathaka "
+            "thiyaganna - oyage watinakama theeranaya wenne "
+            "anith ayage adahas walin newei. ❤️\n"
+            "Oyatath mehema hithila thiyenawada? Comment "
+            "ekakin kiyanna 👇\n"
+            "#MythicalHeart #HeartTouchingWords",
+            "Some days it feels like nobody understands us. "
+            "But remember - your worth is not decided by "
+            "other people's opinions. ❤️\n"
+            "Have you ever felt this way? Tell me in a "
+            "comment 👇\n"
+            "#MythicalHeart #HeartTouchingWords")
+    # Same default asked twice reuses the pending card instead
+    # of stacking duplicates.
+    for existing in actions.all_actions():
+        if existing.get("status") == "pending_approval" and \
+                existing.get("title") == title and \
+                existing.get("content") == content:
+            action = existing
+            break
+    else:
+        action = actions.create_action(kind, title, content, target)
+    return actions.summary_text(action, lang) + "\n" + pick(
+        "Topic එකක් කිව්වොත් ඒකටම හදලා දෙන්නම්.",
+        "Topic ekak kiwwoth ekatama hadala dennam.",
+        "Tell me a topic and I'll tailor it.")
+
+
 def handle(command):
     """Run one command and return JARVIS's reply. Returns 'EXIT' to quit."""
     text = (command or "").strip()
@@ -2504,6 +2722,11 @@ def handle(command):
     everyday = _everyday_reply(lang, lower)
     if everyday:
         return everyday
+    # Design-service price is Dulanjan's own quote, not a shop
+    # product to web-search (design price hijack).
+    design_price = _design_price_reply(lang, lower)
+    if design_price:
+        return design_price
     price = _price_reply(lang, text, lower)
     if price:
         return price
@@ -3108,7 +3331,8 @@ def handle(command):
     # are not web-searchable; teach fallback instead.
     if _looks_like_question(text) and not re.match(
             r"(mage|my|mata|heta mata)\b", lower) \
-            and not _career_visa_topic(lower):
+            and not _career_visa_topic(lower) \
+            and not _default_draft_topic(lower):
         found = _search_reply(lang, text)
         if found:
             return found
@@ -3117,6 +3341,12 @@ def handle(command):
     career = _career_visa_reply(lang, lower)
     if career:
         return career
+    # Bare customer/YouTube/Facebook/TikTok draft ask: a ready
+    # default draft on an approval card, never teach fallback.
+    # No API-error note - the draft WAS created.
+    draft = _default_draft_reply(lang, lower)
+    if draft:
+        return draft
     # Unknown: remember it so "uththare: ..." can teach it.
     if "caption" in lower:
         ask = pick(

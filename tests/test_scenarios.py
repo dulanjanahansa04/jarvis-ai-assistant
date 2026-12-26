@@ -1600,3 +1600,87 @@ class TestJobInterviewVisaBatch(_ScenarioBase):
         # Explicit search still searches.
         reply = respond("hoyanna: Dubai jobs")
         self.assertIn("Mock answer", reply)
+
+
+class TestDesignPriceAndDefaultDrafts(_ScenarioBase):
+    """Design price + default drafts batch (2026-12-27):
+    "design ekaka price eka kiyada" was web-searched as a shop
+    product; bare customer/YouTube/Facebook/TikTok draft asks
+    teach-fell-back when the API brain was down. Design price
+    is Dulanjan's own quote (factors, no invented figure);
+    drafts land as pending approval actions, never published.
+    """
+
+    def test_design_price_not_search_hijack(self):
+        for phrase in ("design ekaka price eka kiyada",
+                       "logo design ekaka mila kiyada",
+                       "photo frame design price eka kiyada",
+                       "poster ekak design karanna kochchara "
+                       "charge karannada"):
+            reply = respond(phrase)
+            self.assertIn("revisions", reply.lower(), phrase)
+            self.assertIn("size", reply.lower(), phrase)
+            self.assertNotIn("mock answer", reply.lower(), phrase)
+            self.assertNotIn("shop ekai model", reply.lower(),
+                             phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+
+    def test_customer_default_draft(self):
+        for phrase in ("customer kenekta message ekak draft "
+                       "karanna",
+                       "customer ta reply ekak draft karala denna"):
+            reply = respond(phrase)
+            self.assertIn("DHK Graphic", reply, phrase)
+            self.assertIn("Action #", reply, phrase)
+            self.assertIn("publish/send kale na", reply.lower(),
+                          phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+        pending = [a for a in actions.all_actions()
+                   if a["status"] == "pending_approval"
+                   and a["target"] == "Customer"]
+        # Same default twice reuses one pending card.
+        self.assertEqual(len(pending), 1)
+
+    def test_youtube_default_draft(self):
+        for phrase in ("youtube video ekata description ekak "
+                       "draft karanna",
+                       "youtube title ekak hadanna"):
+            reply = respond(phrase)
+            self.assertIn("Title options", reply, phrase)
+            self.assertIn("Description", reply, phrase)
+            self.assertIn("subscribe", reply.lower(), phrase)
+            self.assertIn("Action #", reply, phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+
+    def test_facebook_default_draft(self):
+        for phrase in ("facebook post ekak draft karanna",
+                       "facebook caption ekak hadanna"):
+            reply = respond(phrase)
+            self.assertIn("#MythicalHeart", reply, phrase)
+            self.assertIn("comment", reply.lower(), phrase)
+            self.assertIn("Action #", reply, phrase)
+            self.assertIn("publish/send kale na", reply.lower(),
+                          phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+        kinds = [a["kind"] for a in actions.all_actions()]
+        self.assertIn("facebook_post", kinds)
+
+    def test_tiktok_default_draft(self):
+        for phrase in ("tiktok caption ekak draft karanna",
+                       "tiktok video ekata caption ekak hadanna"):
+            reply = respond(phrase)
+            self.assertIn("#fyp", reply.lower(), phrase)
+            self.assertIn("comment", reply.lower(), phrase)
+            self.assertIn("Action #", reply, phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+
+    def test_guards_not_hijacked(self):
+        # A real product price still searches.
+        reply = respond("Dubai wala iPhone price eka kiyada")
+        self.assertIn("Mock answer", reply)
+        # Explicit search still searches.
+        reply = respond("hoyanna: facebook")
+        self.assertIn("Mock answer", reply)
+        # Generic caption ask still asks the topic (no card).
+        reply = respond("caption ekak hadanna")
+        self.assertIn("monawa ganada", reply.lower())
