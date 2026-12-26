@@ -133,7 +133,7 @@ document.getElementById('form').addEventListener('submit', e => {
 const FACE_KEY = 'jarvis_face_template';
 const VOICE_KEY = 'jarvis_voice_template';
 const FACE_THRESHOLD = 0.80;   // lenient: same face/framing is usually > 0.9
-const VOICE_THRESHOLD = 0.82;  // lenient: same speaker is usually > 0.9
+const VOICE_THRESHOLD = 0.65;  // phone-mic spectra vary a lot; 0.82 rejected the owner
 const lockPanel = document.getElementById('lockPanel');
 const lockStatus = document.getElementById('lockStatus');
 const lockMsg = document.getElementById('lockMsg');
@@ -258,7 +258,7 @@ function bandVector(analyser, sampleRate) {
   const binHz = sampleRate / (analyser.fftSize);
   let peak = -Infinity;
   for (let i = 0; i < bins.length; i++) if (bins[i] > peak) peak = bins[i];
-  if (peak < -70) return null;  // silence frame
+  if (peak < -75) return null;  // silence / very low-energy frame
   const out = [];
   for (let b = 0; b < VOICE_BANDS; b++) {
     const lo = 100 * Math.pow(40, b / VOICE_BANDS);        // 100 Hz .. 4 kHz, log spaced
@@ -269,47 +269,96 @@ function bandVector(analyser, sampleRate) {
     for (let i = i0; i <= i1; i++) { sum += Math.pow(10, bins[i] / 20); n++; }
     out.push(Math.log10((n ? sum / n : 0) + 1e-6));
   }
-  return out;
+  return { bands: out, peak };
 }
 async function startVoiceCapture() {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
   const Ctx = window.AudioContext || window.webkitAudioContext;
   const ctx = new Ctx();
+  if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.4;
   ctx.createMediaStreamSource(stream).connect(analyser);
   const frames = [];
+  let totalFrames = 0, peakDb = -Infinity;
   const timer = setInterval(() => {
-    const v = bandVector(analyser, ctx.sampleRate);
-    if (v) frames.push(v);
+    totalFrames++;
+    const r = bandVector(analyser, ctx.sampleRate);
+    if (r) {
+      // Mean-center each frame first: keep spectral *shape* (voice timbre),
+      // drop loudness, so enroll and check match even at different volumes.
+      const mean = r.bands.reduce((a, x) => a + x, 0) / r.bands.length;
+      frames.push(r.bands.map(x => x - mean));
+      if (r.peak > peakDb) peakDb = r.peak;
+    }
   }, 80);
   return {
     stop: async () => {
       clearInterval(timer);
       stream.getTracks().forEach(t => t.stop());
       await ctx.close().catch(() => {});
-      if (frames.length < 5) return null;
+      const quality = totalFrames ? Math.round(100 * frames.length / totalFrames) : 0;
+      if (frames.length < 8)  // < ~0.65s of actual speech
+        return { vec: null, speechFrames: frames.length, totalFrames, quality, peakDb };
       const avg = frames[0].map((_, i) =>
-        frames.reduce((s, f) => s + f[i], 0) / frames.length);
-      return normalizeVec(avg);
+        frames.reduce((sum, f) => sum + f[i], 0) / frames.length);
+      return { vec: normalizeVec(avg), speechFrames: frames.length,
+               totalFrames, quality, peakDb };
     }
   };
+}
+/* Capture one fixed-length voice sample; mic is fully released on return.
+   Voice check and SpeechRecognition must NEVER run at the same time:
+   on iPhone Safari they fight over the mic and both hear nothing. */
+async function captureVoiceSample(ms) {
+  const cap = await startVoiceCapture();
+  await sleep(ms);
+  return cap.stop();
 }
 
 document.getElementById('enrollVoice').addEventListener('click', async e => {
   const btn = e.currentTarget;
   btn.disabled = true;
-  lockMsg.textContent = 'Mic eka open karanawa...';
+  const samples = [];
   try {
-    const cap = await startVoiceCapture();
-    lockMsg.textContent = 'Dan katha karanna (thathpara 3k): "Ayubowan JARVIS, mama Dulanjan" kiyala kiyanna.';
-    await sleep(3500);
-    const tpl = await cap.stop();
-    if (!tpl) {
-      lockMsg.textContent = 'Katahada ahuwe na. Sadda adu thanaka, phone eka langa thiyagena ayeth try karanna.';
+    for (let i = 1; i <= 3; i++) {
+      let got = null;
+      for (let attempt = 1; attempt <= 2 && !got; attempt++) {
+        lockMsg.textContent = 'Katahada sample ' + i + '/3: dan katha karanna ' +
+          '(thathpara 3k) "Ayubowan JARVIS, mama Dulanjan" kiyala kiyanna.';
+        const r = await captureVoiceSample(3000);
+        if (r.vec) {
+          got = r;
+          lockMsg.textContent = 'Sample ' + i + '/3 hari ✅ (quality ' + r.quality + '%)';
+        } else {
+          lockMsg.textContent = 'Sample ' + i + ' ahuwe na (quality ' + r.quality +
+            '%). Phone eka kata langa thiyagena, sadda adu thanaka ayeth kiyanna.';
+        }
+        await sleep(600);
+      }
+      if (got) samples.push(got);
+    }
+    if (samples.length < 2) {
+      lockMsg.textContent = 'Katahada enroll karanna bari una: sample athi na. ' +
+        'Sadda adu thanaka, phone eka langa thiyagena ayeth try karanna.';
     } else {
+      const avg = samples[0].vec.map((_, i) =>
+        samples.reduce((sum, r) => sum + r.vec[i], 0) / samples.length);
+      const tpl = normalizeVec(avg);
+      // Consistency between the samples = enrollment quality we can show.
+      let pairs = 0, pairSum = 0;
+      for (let i = 0; i < samples.length; i++)
+        for (let j = i + 1; j < samples.length; j++) {
+          pairSum += cosine(samples[i].vec, samples[j].vec); pairs++;
+        }
+      const consistency = pairs ? Math.round(100 * pairSum / pairs) : 100;
+      const quality = Math.round(samples.reduce((a, r) => a + r.quality, 0) / samples.length);
       saveTemplate(VOICE_KEY, tpl);
-      lockMsg.textContent = 'Katahada enroll una ✅ Dan mic eken katha karaddi oyage katahadeta witharak respond karanawa. Data thiyenne me phone ekema witharai.';
+      lockMsg.textContent = 'Katahada enroll una ✅ Sample ' + samples.length +
+        'k gaththa, quality ' + quality + '%, sample athara samana kama ' +
+        consistency + '%. Dan mic eka obuwama mulin katahada check karala, ' +
+        'ita passe command eka ahanawa. Data thiyenne me phone ekema witharai.';
     }
   } catch (err) {
     lockMsg.textContent = mediaError(err, 'Mic');
@@ -381,42 +430,89 @@ document.getElementById('unlockToken').addEventListener('click', async () => {
 if (loadTemplate(FACE_KEY)) lockOverlay.classList.add('open');
 refreshLockStatus();
 
-/* --- Mic: voice commands only from the enrolled voice --- */
-document.getElementById('mic').addEventListener('click', async () => {
+/* --- Mic: voice commands only from the enrolled voice ---
+   Sequential on purpose: (1) capture + verify voice, mic released,
+   (2) only then SpeechRecognition. Running both together breaks on
+   iPhone Safari (recognition hears nothing, features are garbage). */
+document.getElementById('mic').addEventListener('click', async e => {
+  const btn = e.currentTarget;
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Rec) { add('jarvis', 'Me browser eke voice wada na. Chrome try karanna, nathnam type karanna.'); return; }
-  const voiceTpl = loadTemplate(VOICE_KEY);
-  let cap = null;
-  if (voiceTpl) {
-    try {
-      cap = await startVoiceCapture();
-    } catch (err) {
-      add('jarvis', mediaError(err, 'Mic'));
-      return;
-    }
-  }
-  const rec = new Rec();
-  rec.lang = 'si-LK';
-  rec.interimResults = false;
-  let handled = false;
-  const finish = async transcript => {
-    if (handled) return;
-    handled = true;
-    if (cap) {
-      const vec = await cap.stop();
-      const sim = vec ? cosine(vec, voiceTpl) : 0;
-      if (!vec || sim < VOICE_THRESHOLD) {
-        add('jarvis', 'Me katahada aduraganna ba. Oyage katahada nam, sadda adu thanaka idala ayeth katha karanna.');
+  btn.disabled = true;
+  try {
+    const voiceTpl = loadTemplate(VOICE_KEY);
+    if (voiceTpl) {
+      add('jarvis', 'Katha karanna: "Ayubowan JARVIS, mama Dulanjan" ' +
+                    '(katahada check karanawa...)');
+      let r;
+      try {
+        r = await captureVoiceSample(2500);
+      } catch (err) {
+        add('jarvis', mediaError(err, 'Mic'));
         return;
       }
+      await sleep(350);  // let Safari fully release the mic
+      if (!r.vec) {
+        add('jarvis', 'Katahada ahuwe na (quality ' + r.quality + '%). ' +
+          'Phone eka kata langa thiyagena, sadda adu thanaka ayeth katha karanna.');
+        return;
+      }
+      const sim = cosine(r.vec, voiceTpl);
+      const pct = Math.round(100 * sim);
+      if (sim < VOICE_THRESHOLD) {
+        add('jarvis', 'Me katahada aduraganna ba (samana kama ' + pct +
+          '%, one ' + Math.round(100 * VOICE_THRESHOLD) + '%+). Oyage katahada nam, ' +
+          'enroll karapu widiyatama "Ayubowan JARVIS, mama Dulanjan" kiyala ayeth katha karanna.');
+        return;
+      }
+      add('jarvis', 'Aduragaththa ✅ (samana kama ' + pct +
+                    '%). Dan oyage command eka kiyanna...');
     }
-    if (transcript) send(transcript);
-  };
-  rec.onresult = e => finish(e.results[0][0].transcript);
-  rec.onerror = () => { finish(''); add('jarvis', 'Mata ahenne na. Ayeth try karanna.'); };
-  rec.onend = () => finish('');
-  try { rec.start(); } catch (e) { finish(''); }
+    await listenCommand(Rec);
+  } finally {
+    btn.disabled = false;
+  }
 });
+
+function listenCommand(Rec) {
+  return new Promise(resolve => {
+    const rec = new Rec();
+    rec.lang = 'si-LK';
+    rec.interimResults = false;
+    let done = false;
+    const finish = transcript => {
+      if (done) return;
+      done = true;
+      if (transcript) send(transcript);
+      resolve();
+    };
+    rec.onresult = ev => finish(ev.results[0][0].transcript);
+    rec.onerror = ev => {
+      const err = ev && ev.error;
+      if (err === 'no-speech') {
+        add('jarvis', 'Mata ahenne na. Mic eka obala ayeth katha karanna.');
+      } else if (err === 'not-allowed' || err === 'service-not-allowed') {
+        add('jarvis', 'Mic permission dunne na. Browser settings walin mic permission deela ayeth try karanna.');
+      } else if (err === 'audio-capture') {
+        add('jarvis', 'Mic eka open karanna bari una. Wena app ekak mic eka use karanawada balala ayeth try karanna.');
+      } else if (err === 'network') {
+        add('jarvis', 'Voice ahanna internet one. Internet balala ayeth try karanna, nathnam type karanna.');
+      } else if (err !== 'aborted') {
+        add('jarvis', 'Voice prashnayak una (' + (err || 'unknown') + '). Ayeth try karanna, nathnam type karanna.');
+      }
+      finish('');
+    };
+    rec.onend = () => {
+      if (!done) add('jarvis', 'Mata ahenne na. Mic eka obala ayeth katha karanna.');
+      finish('');
+    };
+    try { rec.start(); }
+    catch (err) {
+      add('jarvis', 'Mic eka patan ganna bari una. Ayeth try karanna.');
+      finish('');
+    }
+  });
+}
 
 add('jarvis', "Ayubowan! Mama JARVIS. 'udaw' kiyala type karanna, nathnam mic eka obala katha karanna.");
 </script>

@@ -153,11 +153,16 @@ Chat page eke udin thiyena **🔒 Lock** button eken:
   Ita passe page eka open karaddi muhuna check karala witharak
   athulata ganne (lock screen ekak enawa). Camera wada natnam
   token eken unlock karanna puluwan.
-- **Mage katahada enroll karanna** — thathpara 3k katha karanna
-  ("Ayubowan JARVIS, mama Dulanjan"). Ita passe mic eken katha
-  karaddi oyage katahadeta witharak respond karanawa; wena
-  katahadak nam "Me katahada aduraganna ba" kiyanawa.
+- **Mage katahada enroll karanna** — sample 3k, ekak thathpara 3k
+  ("Ayubowan JARVIS, mama Dulanjan" kiyala 3 parak kiyanna).
+  Quality ekai sample athara samana kamai pennanawa. Ita passe mic
+  eka obuwama mulin e phrase ekama kiyala katahada check karanawa
+  (samana kama % ekath pennanawa), aduragaththoth ita passe command
+  eka kiyanna kiyanawa. Wena katahadak nam respond karanne na.
   Type karana eka muhuna unlock unama wada.
+  Katahada aduraganna bari unoth: **Mage katahada enroll karanna**
+  ayeth obala sample 3 ayeth denna — parana template eka aluth
+  eken replace wenawa (muhuna makanna one na).
 - **Enroll karapu ewa makanna** — data okkoma makala danawa.
 
 Wadagath: muhuna/katahada template data save wenne oyage phone
