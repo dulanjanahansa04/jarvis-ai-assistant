@@ -38,6 +38,7 @@
   #lockOverlay p { margin:0; max-width:340px; line-height:1.5; color:#c9e2f7; }
   #lockVideo { width:240px; max-width:75vw; border-radius:16px; border:1px solid #1e3a5f;
                display:none; background:#000; }
+  .commandBtn { width:100%; padding:16px; font-size:17px; font-weight:600; }
 </style>
 </head>
 <body>
@@ -466,7 +467,12 @@ document.getElementById('mic').addEventListener('click', async e => {
         return;
       }
       add('jarvis', 'Aduragaththa ✅ (samana kama ' + pct +
-                    '%). Dan oyage command eka kiyanna...');
+                    '%). Dan pahala button eka obala oyage command eka kiyanna.');
+      /* iPhone Safari: SpeechRecognition started after the async voice
+         capture loses the tap's user-gesture context and errors
+         not-allowed. A fresh tap on this button starts it cleanly. */
+      showCommandButton(Rec);
+      return;
     }
     await listenCommand(Rec);
   } finally {
@@ -474,25 +480,62 @@ document.getElementById('mic').addEventListener('click', async e => {
   }
 });
 
-function listenCommand(Rec) {
+function showCommandButton(Rec) {
+  const div = document.createElement('div');
+  div.className = 'msg jarvis';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'commandBtn';
+  btn.textContent = '🎤 Command eka kiyanna obanna';
+  btn.addEventListener('click', () => {
+    btn.disabled = true;
+    btn.textContent = '🎤 Ahanawa... command eka kiyanna';
+    listenCommand(Rec).then(ok => {
+      if (ok) {
+        btn.textContent = '✅ Command eka ahuwa';
+      } else {
+        btn.disabled = false;
+        btn.textContent = '🎤 Command eka kiyanna ayeth obanna';
+      }
+    });
+  });
+  div.appendChild(btn);
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function listenCommand(Rec, lang) {
+  lang = lang || 'si-LK';
   return new Promise(resolve => {
     const rec = new Rec();
-    rec.lang = 'si-LK';
+    rec.lang = lang;
     rec.interimResults = false;
     let done = false;
     const finish = transcript => {
       if (done) return;
       done = true;
       if (transcript) send(transcript);
-      resolve();
+      resolve(!!transcript);
     };
     rec.onresult = ev => finish(ev.results[0][0].transcript);
     rec.onerror = ev => {
       const err = ev && ev.error;
+      if (err === 'language-not-supported' && lang !== 'en-US') {
+        if (done) return;
+        done = true;
+        add('jarvis', 'Sinhala voice me phone eke na. English walin ahanawa, command eka ayeth kiyanna...');
+        listenCommand(Rec, 'en-US').then(resolve);
+        return;
+      }
       if (err === 'no-speech') {
-        add('jarvis', 'Mata ahenne na. Mic eka obala ayeth katha karanna.');
+        add('jarvis', 'Mata ahenne na. Button eka obala ayeth katha karanna.');
       } else if (err === 'not-allowed' || err === 'service-not-allowed') {
-        add('jarvis', 'Mic permission dunne na. Browser settings walin mic permission deela ayeth try karanna.');
+        add('jarvis', 'Mic permission dunne na. iPhone eke mehema karanna:\n' +
+          '1. Address bar eke "AA" obanna\n' +
+          '2. "Website Settings" obanna\n' +
+          '3. Microphone -> "Allow" danna\n' +
+          'Eth hariyanne nathnam: Settings > Safari > Microphone -> "Allow" danna. ' +
+          'Ita passe button eka ayeth obanna.');
       } else if (err === 'audio-capture') {
         add('jarvis', 'Mic eka open karanna bari una. Wena app ekak mic eka use karanawada balala ayeth try karanna.');
       } else if (err === 'network') {
@@ -503,7 +546,7 @@ function listenCommand(Rec) {
       finish('');
     };
     rec.onend = () => {
-      if (!done) add('jarvis', 'Mata ahenne na. Mic eka obala ayeth katha karanna.');
+      if (!done) add('jarvis', 'Mata ahenne na. Button eka obala ayeth katha karanna.');
       finish('');
     };
     try { rec.start(); }

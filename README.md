@@ -157,8 +157,13 @@ Chat page eke udin thiyena **🔒 Lock** button eken:
   ("Ayubowan JARVIS, mama Dulanjan" kiyala 3 parak kiyanna).
   Quality ekai sample athara samana kamai pennanawa. Ita passe mic
   eka obuwama mulin e phrase ekama kiyala katahada check karanawa
-  (samana kama % ekath pennanawa), aduragaththoth ita passe command
-  eka kiyanna kiyanawa. Wena katahadak nam respond karanne na.
+  (samana kama % ekath pennanawa), aduragaththoth chat eke
+  **🎤 Command eka kiyanna obanna** button ekak enawa — eka obala
+  command eka kiyanna (iPhone Safari eke mic permission ekata
+  aluth tap ekak one nisa). Wena katahadak nam respond karanne na.
+  "Mic permission dunne na" awoth: address bar eke "AA" >
+  Website Settings > Microphone > Allow, nathnam
+  Settings > Safari > Microphone > Allow.
   Type karana eka muhuna unlock unama wada.
   Katahada aduraganna bari unoth: **Mage katahada enroll karanna**
   ayeth obala sample 3 ayeth denna — parana template eka aluth
