@@ -1641,6 +1641,37 @@ class TestDesignPriceAndDefaultDrafts(_ScenarioBase):
         # Same default twice reuses one pending card.
         self.assertEqual(len(pending), 1)
 
+    def test_bare_customer_message_exact(self):
+        # Exact interface phrase, no verb/topic: ready default
+        # draft on a pending card, not a clarifying question
+        # or the teach fallback.
+        reply = respond("customer message")
+        self.assertIn("DHK Graphic", reply)
+        self.assertIn("action #", reply.lower())
+        self.assertIn("published or sent", reply.lower())
+        self.assertNotIn("don't understand", reply.lower())
+        self.assertNotIn("therenne na", reply.lower())
+        for phrase in ("customer message ekak",
+                       "mata customer message ekak one"):
+            reply = respond(phrase)
+            self.assertIn("DHK Graphic", reply, phrase)
+            self.assertIn("Action #", reply, phrase)
+            self.assertNotIn("therenne na", reply.lower(), phrase)
+        pending = [a for a in actions.all_actions()
+                   if a["status"] == "pending_approval"
+                   and a["target"] == "Customer"]
+        # English + Singlish defaults: one card each, reused
+        # on repeat instead of stacking duplicates.
+        self.assertEqual(len(pending), 2)
+        # Questions/statements about a customer message are
+        # not bare asks and must not create a draft.
+        reply = respond("customer message eka mokakda?")
+        self.assertNotIn("DHK Graphic", reply)
+        pending = [a for a in actions.all_actions()
+                   if a["status"] == "pending_approval"
+                   and a["target"] == "Customer"]
+        self.assertEqual(len(pending), 2)
+
     def test_youtube_default_draft(self):
         for phrase in ("youtube video ekata description ekak "
                        "draft karanna",

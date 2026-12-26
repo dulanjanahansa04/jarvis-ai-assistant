@@ -2275,6 +2275,24 @@ def _design_price_reply(lang, lower):
         "for the customer. I won't invent a figure.")
 
 
+def _is_bare_customer_message(lower):
+    """Exact bare ask: "customer message" (no verb, no topic).
+
+    Dulanjan typed just that in the interface and got only a
+    clarifying question / teach fallback, even though a ready
+    default draft exists. Only the bare noun phrase (with the
+    usual "mata ... ekak (one)" wrapping) counts - questions
+    or statements about a customer message ("customer message
+    eka mokakda?", "... balanna", "... awa") must not create
+    a draft card.
+    """
+    cmd = lower.strip().strip(".!?…").strip()
+    return bool(re.match(
+        r"^(?:mata\s+)?(?:customer|client)\s+"
+        r"(?:message|reply|msg)(?:\s+ekak)?(?:\s+one)?$",
+        cmd))
+
+
 def _default_draft_topic(lower):
     """Customer/YouTube/Facebook/TikTok draft ask, or None.
 
@@ -2285,6 +2303,8 @@ def _default_draft_topic(lower):
     """
     if re.search(r"\b(tool|feature|proposal|plugin)\b", lower):
         return None
+    if _is_bare_customer_message(lower):
+        return "customer"
     if not re.search(
             r"\b(draft|hadanna|hadala|liyanna|denna|write|make|"
             r"create)\b|හදන්න|ලියන්න", lower):
@@ -2733,6 +2753,11 @@ def handle(command):
     batch = _batch_everyday_reply(lang, lower)
     if batch:
         return batch
+    # Bare "customer message": no topic for the API brain to
+    # draft from, so it only asked a clarifying question. Give
+    # the ready default draft locally, before API routing.
+    if _is_bare_customer_message(lower):
+        return _default_draft_reply(lang, lower)
     if _is_recall_request(lower) or "last conversation" in lower \
             or "what were we talking" in lower:
         return _history_recall_reply(lang)
