@@ -1067,6 +1067,68 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertLess(html.index('id="proposals"'),
                         html.index('id="form"'))
 
+    def test_jarvis_bubbles_render_safe_markdown(self):
+        # Brain replies use **bold**, lists and `code`; bubbles
+        # showed the marks literally. JARVIS bubbles render a
+        # safe mini-markdown (HTML escaped first, so reply markup
+        # stays inert); Dulanjan's own bubbles stay plain text.
+        import shutil
+        import subprocess
+        html = pathlib.Path("web/index.html").read_text(
+            encoding="utf-8")
+        self.assertIn(
+            "if (cls === 'jarvis') div.innerHTML = "
+            "renderMarkdown(msg);", html)
+        self.assertIn("else div.textContent = msg;", html)
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available to run the JS")
+        script = html.split("/* markdown:start */")[1] \
+                     .split("/* markdown:end */")[0]
+        cases = [
+            "**Gym Plan** hari",
+            "Steps:\n- **Photo** danna\n- balanna\n\n"
+            "1. ekak\n2. dekak",
+            "`welawa kiyada` kiyanna, `**not bold**`",
+            "```python\nprint('<b>**x**</b>')\n```",
+            "<script>alert(1)</script> "
+            "**<img src=x onerror=alert(1)>**",
+            "## Title\n- [ ] task\n- [x] done",
+            "2 ** 3 saha **unclosed",
+        ]
+        harness = (script + "\nconst cases = " +
+                   json.dumps(cases) +
+                   ";\nconsole.log(JSON.stringify("
+                   "cases.map(renderMarkdown)));\n")
+        out = subprocess.run([node, "-e", harness],
+                             capture_output=True, text=True,
+                             timeout=30, check=True)
+        bold, lists, code, fenced, xss, heading, stray = \
+            json.loads(out.stdout)
+        self.assertEqual(bold, "<strong>Gym Plan</strong> hari")
+        self.assertIn("<ul><li><strong>Photo</strong> danna</li>"
+                      "<li>balanna</li></ul>", lists)
+        self.assertIn("<ol><li>ekak</li><li>dekak</li></ol>",
+                      lists)
+        self.assertIn("<code>welawa kiyada</code>", code)
+        # Code spans protect their contents from bold rendering.
+        self.assertIn("<code>**not bold**</code>", code)
+        self.assertNotIn("<strong>", code)
+        self.assertIn("<pre><code>print(&#39;&lt;b&gt;**x**"
+                      "&lt;/b&gt;&#39;)</code></pre>", fenced)
+        # Escaped first: no live markup from the reply survives.
+        self.assertNotIn("<script>", xss)
+        self.assertNotIn("<img", xss)
+        self.assertIn("&lt;script&gt;", xss)
+        self.assertIn("<strong>&lt;img src=x "
+                      "onerror=alert(1)&gt;</strong>", xss)
+        self.assertIn('<strong class="mdHeading">Title</strong>',
+                      heading)
+        self.assertIn("<li>☐ task</li>", heading)
+        self.assertIn("<li>☑ done</li>", heading)
+        # Stray/spaced or unclosed ** stays literal.
+        self.assertEqual(stray, "2 ** 3 saha **unclosed")
+
     def test_token_entry_is_in_page_modal_not_js_dialog(self):
         # Browsers auto-cancel the JS dialog and phone takeover
         # was hard for Dulanjan; token entry is a paste-friendly

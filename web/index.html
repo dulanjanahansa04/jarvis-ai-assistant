@@ -43,6 +43,19 @@
   .me { background:#2c2c31; color:#fff; border-bottom-right-radius:7px; }
   .jarvis { background:#1c1c21; color:#f5f5f7; border:1px solid #26262d;
             border-bottom-left-radius:7px; }
+  /* Safe mini-markdown inside JARVIS bubbles (renderMarkdown):
+     bold, lists and code instead of literal ** / - / ` marks. */
+  .msg strong { font-weight:700; color:#fff; }
+  .msg .mdHeading { display:block; margin:2px 0; }
+  .msg ul,.msg ol { margin:4px 0; padding-left:22px; white-space:normal; }
+  .msg li { margin:2px 0; }
+  .msg code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+              font-size:.92em; background:rgba(255,255,255,.09);
+              padding:1px 5px; border-radius:6px; overflow-wrap:anywhere; }
+  .msg pre { margin:6px 0; padding:10px 12px; background:#0a0a0c;
+             border:1px solid #2c2c33; border-radius:14px;
+             overflow-x:auto; white-space:pre; }
+  .msg pre code { background:transparent; padding:0; border-radius:0; }
   form { flex:0 0 auto; display:flex; align-items:center; gap:6px; margin:8px 12px
          calc(10px + env(safe-area-inset-bottom)); padding:6px;
          background:#1c1c21; border:1px solid #2c2c33; border-radius:999px;
@@ -251,6 +264,100 @@ document.getElementById('tokenInput').addEventListener('keydown', e => {
   } else if (e.key === 'Escape') closeTokenModal('');
 });
 
+/* Safe mini-markdown for JARVIS bubbles. Brain replies use
+   **bold**, lists and `code`, and textContent showed the marks
+   literally. HTML is escaped FIRST, so the only tags that can
+   appear are the strong/ul/ol/li/code/pre inserted here; any
+   markup in a reply (e.g. from a photo or a web search) stays
+   inert text. Dulanjan's own bubbles stay plain textContent. */
+/* markdown:start */
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;',
+    '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+function renderInlineMarkdown(text) {
+  const codes = [];
+  let out = escapeHtml(text).replace(/`([^`\n]+)`/g, (m, code) => {
+    codes.push(code);
+    return '\u0000' + (codes.length - 1) + '\u0000';
+  });
+  // Stray/spaced ** (e.g. maths) stays literal, not bold.
+  const bold = (m, inner) => (inner.trim() && inner.trim() === inner)
+    ? '<strong>' + inner + '</strong>' : m;
+  out = out.replace(/\*\*(.+?)\*\*/g, bold);
+  out = out.replace(/(^|[^\w])__([^\n]+?)__(?=$|[^\w])/g,
+                    (m, pre, inner) => pre + bold(m.slice(pre.length), inner));
+  return out.replace(/\u0000(\d+)\u0000/g,
+                     (m, i) => '<code>' + codes[+i] + '</code>');
+}
+function renderMarkdown(msg) {
+  const lines = String(msg == null ? '' : msg)
+    .replace(/\r\n?/g, '\n').replace(/\u0000/g, '').split('\n');
+  const parts = [];
+  let list = null;
+  const flushList = () => {
+    if (!list) return;
+    parts.push('<' + list.tag + '>' +
+      list.items.map(item => '<li>' + item + '</li>').join('') +
+      '</' + list.tag + '>');
+    list = null;
+  };
+  const pushItem = (tag, item) => {
+    if (!list || list.tag !== tag) {
+      flushList();
+      list = { tag, items: [] };
+    }
+    list.items.push(item);
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      flushList();
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        buf.push(lines[i]);
+        i++;
+      }
+      parts.push('<pre><code>' + escapeHtml(buf.join('\n')) +
+                 '</code></pre>');
+      continue;
+    }
+    if (!line.trim()) {
+      flushList();
+      if (parts.length && parts[parts.length - 1] !== '') parts.push('');
+      continue;
+    }
+    let m = line.match(/^\s*[-*•]\s+(.*)$/);
+    if (m) {
+      pushItem('ul', renderInlineMarkdown(
+        m[1].replace(/^\[( |x|X)\]\s+/,
+                     (s, box) => (box === ' ' ? '☐ ' : '☑ '))));
+      continue;
+    }
+    m = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (m) {
+      pushItem('ol', renderInlineMarkdown(m[1]));
+      continue;
+    }
+    flushList();
+    m = line.match(/^\s{0,3}#{1,6}\s+(.*)$/);
+    if (m) {
+      parts.push('<strong class="mdHeading">' +
+                 renderInlineMarkdown(m[1]) + '</strong>');
+      continue;
+    }
+    parts.push(renderInlineMarkdown(line));
+  }
+  flushList();
+  while (parts.length && parts[0] === '') parts.shift();
+  while (parts.length && parts[parts.length - 1] === '') parts.pop();
+  return parts.join('\n');
+}
+/* markdown:end */
+
 function add(cls, msg) {
   const wrap = document.createElement('div');
   wrap.className = 'rowWrap' + (cls === 'me' ? ' meWrap' : '');
@@ -261,7 +368,8 @@ function add(cls, msg) {
   }
   const div = document.createElement('div');
   div.className = 'msg ' + cls;
-  div.textContent = msg;
+  if (cls === 'jarvis') div.innerHTML = renderMarkdown(msg);
+  else div.textContent = msg;
   wrap.appendChild(div);
   chat.appendChild(wrap);
   chat.scrollTop = chat.scrollHeight;
