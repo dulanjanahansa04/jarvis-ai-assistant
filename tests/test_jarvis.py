@@ -345,6 +345,41 @@ class TestSearch(unittest.TestCase):
             self.assertIn("nil paata", reply)
             mocked.assert_not_called()
 
+    def test_singlish_query_cleaning(self):
+        # 2026-12-26 screenshot: these found nothing before.
+        self.assertEqual(
+            search.clean_query("Dubai thiyenne koheda?"), "Dubai")
+        self.assertEqual(
+            search.clean_query("Albert Einstein kawda?"),
+            "Albert Einstein")
+        self.assertEqual(
+            search.clean_query("Sri Lanka aganuwara mokakda?"),
+            "capital of Sri Lanka")
+        self.assertEqual(
+            search.clean_query("Dubai wala janadhipathi kawda?"),
+            "president of Dubai")
+
+    def test_dubai_where_question_searches(self):
+        found = {"answer": "Dubai is a city in the UAE.",
+                 "source": "Wikipedia", "link": ""}
+        with mock.patch.object(commands.search, "search",
+                               return_value=found) as mocked:
+            reply = handle("Dubai thiyenne koheda?")
+            mocked.assert_called()
+            self.assertIn("UAE", reply)
+            self.assertIn("Moolashraya", reply)
+
+    def test_self_location_answers_directly(self):
+        with mock.patch.object(commands.search, "search") as mocked:
+            reply = handle("Dan oya inna rata mokakda?")
+            self.assertIn("cloud server", reply)
+            self.assertIn("Dubai", reply)
+            self.assertNotIn("therenne na", reply)
+            mocked.assert_not_called()
+        self.assertIn("cloud server",
+                      handle("Oya kohe innawada?"))
+        self.assertIn("cloud server", handle("Where are you?"))
+
     def test_help_and_privacy_mention_search(self):
         self.assertIn("hoyanna:", handle("udaw"))
         self.assertIn("JARVIS_SEARCH=off", handle("privacy"))

@@ -199,8 +199,9 @@ def _search_reply(lang, query):
 
 
 _QUESTION_WORDS = (
-    "mokakda", "mokadda", "kawda", "kawuda", "koheda", "kawadda",
-    "kiyada", "kohomada", "ai ", "what", "who", "where", "when",
+    "mokakda", "mokadda", "kawda", "kawuda", "koheda", "kohe ",
+    "kawadda", "kiyada", "kohomada", "ai ", "what", "who", "where",
+    "when",
     "why", "how", "which",
     "මොකක්ද", "කවුද", "කොහෙද", "කවදාද", "කීයද", "කොහොමද", "ඇයි",
 )
@@ -340,6 +341,26 @@ def handle(command):
     if learned:
         memory.set_last_learned(learned.get("q", ""))
         return learned.get("a", "")
+
+    # --- self-location: "Dan oya inna rata mokakda?" ---
+    # Honest answer, not a search: JARVIS runs on a cloud server,
+    # with its clock set to Dulanjan's place (Dubai by default).
+    if any(p in lower for p in (
+            "oya inna rata", "oya inne kohe", "oya kohe innawada",
+            "oya koheda inne", "oyage rata", "dan oya inne",
+            "where are you", "which country are you",
+            "ඔයා ඉන්න රට", "ඔබ ඉන්න රට", "ඔයා ඉන්නේ කොහෙද",
+            "ඔබ ඉන්නේ කොහෙද", "ඔයාගේ රට")):
+        return pick(
+            "මම cloud server එකක ඉන්නේ, රටක් කියලා එකක් නැහැ. "
+            "මගේ වෙලාව %s වලට හදලා තියෙන්නේ ඔබ ඉන්නේ එහේ නිසා."
+            % clock.place(lang),
+            "Mama cloud server ekaka inne, ratak kiyala ekak na. "
+            "Mage welawa %s walata hadala thiyenne oya inne ehe nisa."
+            % clock.place(lang),
+            "I run on a cloud server, so I don't have a country. "
+            "My clock is set to %s because that's where you are."
+            % clock.place(lang))
 
     # --- remember / recall (English, Singlish, Sinhala) ---
     match = re.match(r"remember (?:my )?(.+?) is (.+)", text, re.IGNORECASE)

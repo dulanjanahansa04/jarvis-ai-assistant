@@ -43,10 +43,17 @@ _TRANSLATE = {
     "kawadda": "when",
     "ai": "why",
 }
-# Question filler that only confuses title lookups.
+# Question filler that only confuses title lookups. Singlish verbs /
+# pronouns must go too: "Dubai thiyenne koheda?" -> "Dubai" (keeping
+# "thiyenne" made the lookup "Dubai thiyenne", which found nothing).
 _FILLER = {
     "mata", "kiyanne", "kiyanna", "puluwanda", "danne", "gana",
     "eka", "eke", "me", "ara", "please", "tell", "me", "about",
+    "dan", "oya", "oyage", "oyata", "mama", "mage",
+    "inna", "inne", "innawa", "innawada", "hitiya",
+    "thiyenne", "thiyenawa", "thiyenawada", "thiyanawa", "thiyana",
+    "kohe", "koheda", "wala", "walin", "gena", "saha",
+    "kiyada", "keeyada", "kohomada", "monawada", "mona",
 }
 
 
