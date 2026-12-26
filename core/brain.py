@@ -114,7 +114,12 @@ def reply(text, lang=None):
             "Parissamin inna%s. Ayeth hamuwemu!" % suffix,
             "Take care%s. See you again!" % suffix,
         )
-    if any(p in lower for p in _HOW_ARE_YOU):
+    # Only a greeting about JARVIS himself - "Dubai wala ada
+    # weather eka kohomada?" contains kohomada too, but that is
+    # a real question for the brain/tools, not small talk.
+    if lower in _HOW_ARE_YOU or lower.startswith(
+            ("oyata kohomada", "oya kohomada", "how are you",
+             "ඔයාට කොහොමද", "ඔයා කොහොමද")):
         return language.pick(
             lang,
             "මම හොඳින්, ස්තුතියි. ඔබ කොහොමද?",

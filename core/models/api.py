@@ -25,6 +25,15 @@ Privacy: when this brain is on, the user's question, a short
 summary of saved facts/taught answers, and the recent conversation
 history are sent to the API provider so it can answer with context.
 Nothing is sent when JARVIS_MODEL is not api/deepseek.
+
+Stage 1 tools (2026-12-26): chat requests carry the safe tool
+definitions from core/tools.py (search, time, remember/recall,
+reminders, create-proposal-pending-only) with tool_choice=auto.
+The brain decides when to call one; results are fed back (max 3
+tool rounds) and the brain writes the final reply in the user's
+language. No tool can publish, send, delete or approve. Any API
+or tool failure raises ModelUnavailable / returns an error result
+so existing routing (search / teach fallback) still applies.
 """
 
 import json
@@ -33,11 +42,12 @@ import re
 import urllib.error
 import urllib.request
 
-from core import memory
+from core import memory, tools
 from core.language import system_prompt
 from core.models.base import ModelAdapter, unavailable
 
 TIMEOUT_SECONDS = 15
+MAX_TOOL_ROUNDS = 3
 # Trimmed 2026-12-26 (reply delay): 20 turns x 500 chars x2 sides
 # was ~20k chars of context on every chat reply. 10 recent turns
 # is plenty for continuity; older recall is answered locally
@@ -115,18 +125,75 @@ class ApiModel(ModelAdapter):
                 % (self._model_name(), self._base()))
 
     def generate(self, text, lang):
-        # Chat: brief replies, minimal thinking = fastest.
-        return self.generate_raw(build_messages(text, lang),
-                                 max_tokens=500, lang=lang,
-                                 reasoning="minimal")
+        """Chat with Stage 1 tools: the brain may call a tool,
+        get the real result back, then answer in `lang`.
+
+        Brief replies, minimal thinking = fastest. Max 3 tool
+        rounds; after that one final no-tools completion forces
+        a text answer from the results already gathered. Any
+        API failure raises ModelUnavailable so routing falls
+        back to search / teach exactly as before.
+        """
+        messages = build_messages(text, lang)
+        for _round in range(MAX_TOOL_ROUNDS):
+            message = self._completion(
+                messages, max_tokens=500, lang=lang,
+                reasoning="minimal", use_tools=True)
+            tool_calls = message.get("tool_calls") or []
+            if not tool_calls:
+                return self._content_or_unavailable(message, lang)
+            # Keep the assistant tool-call message exactly as the
+            # provider sent it (Gemini may attach extra fields
+            # it expects back), then one tool result per call.
+            messages.append(message)
+            for call in tool_calls:
+                function = call.get("function") or {}
+                result = tools.execute_tool(
+                    function.get("name", ""),
+                    function.get("arguments", ""), lang)
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": call.get("id", ""),
+                    "name": function.get("name", ""),
+                    "content": result,
+                })
+        message = self._completion(
+            messages, max_tokens=500, lang=lang,
+            reasoning="minimal", use_tools=False)
+        return self._content_or_unavailable(message, lang)
+
+    @staticmethod
+    def _content_or_unavailable(message, lang):
+        reply = str(message.get("content") or "").strip()
+        # Some reasoning models leak <think>...</think> into content.
+        reply = re.sub(r"<think>.*?</think>", "", reply,
+                       flags=re.DOTALL).strip()
+        if not reply:
+            unavailable(
+                lang,
+                "API එකෙන් ආපු උත්තරය කියවන්න බැරි වුණා.",
+                "API eken apu uththaraya kiyawanna bari una.",
+                "Could not read the API reply.",
+            )
+        return reply
 
     def generate_raw(self, messages, max_tokens=800,
                      lang="singlish", reasoning="low"):
         """One completion for caller-built messages (proposals).
 
-        Same key/error handling as chat; raises ModelUnavailable
-        with a message in the user's language on any failure.
+        No tools here: proposal generation must return plain
+        JSON text. Same key/error handling as chat; raises
+        ModelUnavailable in the user's language on any failure.
         """
+        message = self._completion(
+            messages, max_tokens=max_tokens, lang=lang,
+            reasoning=reasoning, use_tools=False)
+        return self._content_or_unavailable(message, lang)
+
+    def _completion(self, messages, max_tokens=800,
+                    lang="singlish", reasoning="low",
+                    use_tools=False):
+        """One chat completion; returns the assistant message dict."""
         key = self._key()
         if not key:
             unavailable(
@@ -146,6 +213,10 @@ class ApiModel(ModelAdapter):
             "max_tokens": max_tokens,
             "temperature": 0.7,
         }
+        if use_tools:
+            # Stage 1: brain decides when a tool is needed.
+            payload["tools"] = tools.TOOL_DEFINITIONS
+            payload["tool_choice"] = "auto"
         model_name = self._model_name()
         if model_name.startswith("openai/gpt-oss"):
             payload["reasoning_effort"] = "low"
@@ -213,20 +284,17 @@ class ApiModel(ModelAdapter):
                 "I'll answer offline instead.",
             )
         try:
-            reply = data["choices"][0]["message"]["content"].strip()
-        except (KeyError, IndexError, TypeError, AttributeError):
-            reply = ""
-        # Some reasoning models leak <think>...</think> into content.
-        reply = re.sub(r"<think>.*?</think>", "", reply,
-                       flags=re.DOTALL).strip()
-        if not reply:
+            message = data["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError):
+            message = None
+        if not isinstance(message, dict):
             unavailable(
                 lang,
                 "API එකෙන් ආපු උත්තරය කියවන්න බැරි වුණා.",
                 "API eken apu uththaraya kiyawanna bari una.",
                 "Could not read the API reply.",
             )
-        return reply
+        return message
 
 
 class DeepSeekModel(ApiModel):

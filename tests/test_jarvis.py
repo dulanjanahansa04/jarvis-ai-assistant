@@ -30,7 +30,7 @@ os.environ.pop("JARVIS_API_KEY", None)
 os.environ["JARVIS_SEARCH"] = "off"
 
 from core import (brain, clock, commands, health, language, memory,
-                  model, proposals, search, stt, tts)  # noqa: E402
+                  model, proposals, search, stt, tools, tts)  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
 from core.engine import respond  # noqa: E402
 
@@ -1553,6 +1553,165 @@ class TestProposalStatusFollowups(unittest.TestCase):
         prompt = language.system_prompt("singlish")
         self.assertIn("PROPOSAL STATUS RULE", prompt)
         self.assertIn("NO approval card", prompt)
+
+
+class TestStage1Tools(unittest.TestCase):
+    """Stage 1: Gemini brain gets real tools (mocked API).
+
+    Weather question -> search_internet; remember -> fact saved;
+    feature wish -> create_proposal PENDING only. No tool may
+    publish/send/delete/approve.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="jarvis-tools-test-")
+        env = mock.patch.dict(os.environ, {
+            "JARVIS_DATA_DIR": self.tmp,
+            "JARVIS_SEARCH": "off",
+            "DATABASE_URL": "",
+            "JARVIS_MODEL": "api",
+            "JARVIS_API_KEY": "test-key-not-real",
+            "JARVIS_API_BASE":
+                "https://generativelanguage.googleapis.com"
+                "/v1beta/openai/",
+            "JARVIS_API_MODEL": "gemini-3.5-flash-lite",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        model._cache.clear()
+        self.addCleanup(model._cache.clear)
+        self.payloads = []
+
+    def _run_api(self, responses):
+        """Mock urlopen returning `responses` (message dicts)."""
+        queue = list(responses)
+
+        def fake_urlopen(request, timeout=None):
+            self.payloads.append(
+                json.loads(request.data.decode("utf-8")))
+            return _FakeApiResponse(
+                {"choices": [{"message": queue.pop(0)}]})
+
+        return mock.patch(
+            "core.models.api.urllib.request.urlopen",
+            side_effect=fake_urlopen)
+
+    @staticmethod
+    def _tool_call(name, arguments, call_id="call_1"):
+        return {"role": "assistant", "content": None,
+                "tool_calls": [{
+                    "id": call_id, "type": "function",
+                    "function": {"name": name,
+                                 "arguments": json.dumps(arguments)}}]}
+
+    def test_weather_question_triggers_search_tool(self):
+        found = {"answer": "Dubai 38C, sunny", "source": "Test",
+                 "link": "https://example.com"}
+        with mock.patch("core.tools.internet_search",
+                        return_value=found) as search_mock, \
+                self._run_api([
+                    self._tool_call(
+                        "search_internet",
+                        {"query": "Dubai weather today"}),
+                    {"role": "assistant",
+                     "content": "Ada Dubai wala 38C, awuwa thiyenawa."},
+                ]):
+            reply = handle("Dubai wala ada weather eka kohomada?")
+        self.assertIn("38C", reply)
+        search_mock.assert_called_once()
+        self.assertIn("Dubai weather",
+                      search_mock.call_args[0][0])
+        # Tools offered with tool_choice auto; result fed back.
+        self.assertEqual(self.payloads[0]["tool_choice"], "auto")
+        names = [t["function"]["name"]
+                 for t in self.payloads[0]["tools"]]
+        self.assertIn("search_internet", names)
+        tool_msgs = [m for m in self.payloads[1]["messages"]
+                     if m.get("role") == "tool"]
+        self.assertEqual(len(tool_msgs), 1)
+        self.assertIn("38C", tool_msgs[0]["content"])
+        self.assertEqual(tool_msgs[0]["tool_call_id"], "call_1")
+
+    def test_remember_tool_saves_fact(self):
+        with self._run_api([
+                self._tool_call(
+                    "remember_fact",
+                    {"key": "gym time", "value": "heta 6ta"}),
+                {"role": "assistant",
+                 "content": "Hari, mathaka thiyagaththa: heta 6ta."},
+        ]):
+            reply = handle(
+                "Heta gym yanna thiyenne 6ta kiyala "
+                "mathaka thiyaganna puluwanda?")
+        self.assertIn("mathaka thiyagaththa", reply)
+        self.assertEqual(memory.recall("gym time"), "heta 6ta")
+
+    def test_proposal_tool_creates_pending_only(self):
+        proposal_json = json.dumps({
+            "title": "Photo tool eka",
+            "explanation": "Photo hadanna puluwan.",
+            "risks": "API one wenna puluwan.",
+            "files": [{"path": "core/photo.py",
+                       "content": "# Photo tool\n\n\n"
+                                  "def make():\n"
+                                  "    return None\n"}]})
+        with self._run_api([
+                self._tool_call(
+                    "create_proposal",
+                    {"feature": "photo hadana tool ekak"}),
+                # Nested proposal-generation completion (no tools).
+                {"role": "assistant", "content": proposal_json},
+                {"role": "assistant",
+                 "content": "Proposal #1 haduwa. Card eka balala "
+                            "approve karanna."},
+        ]):
+            reply = handle("Mata photo hadana ekak thibunanam hodai")
+        self.assertIn("Proposal #1", reply)
+        pending = proposals.pending_proposals()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["status"], "pending")
+        # Generation call carried no tools; final call got the
+        # pending-only tool result.
+        self.assertNotIn("tools", self.payloads[1])
+        tool_msgs = [m for m in self.payloads[2]["messages"]
+                     if m.get("role") == "tool"]
+        result = json.loads(tool_msgs[0]["content"])
+        self.assertTrue(result["created"])
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["status"], "pending")
+
+    def test_no_dangerous_tools_exist(self):
+        self.assertEqual(
+            tools.TOOL_NAMES,
+            ["search_internet", "get_time", "remember_fact",
+             "recall_facts", "add_reminder", "list_reminders",
+             "create_proposal"])
+        for name in ("publish_post", "send_message", "delete",
+                     "approve_proposal"):
+            result = json.loads(tools.execute_tool(name, {}))
+            self.assertIn("unknown tool", result["error"])
+
+    def test_tool_loop_max_three_rounds(self):
+        calls = [self._tool_call("get_time", {},
+                                 call_id="call_%d" % i)
+                 for i in range(3)]
+        with self._run_api(calls + [
+                {"role": "assistant",
+                 "content": "Dan welawa Dubai wala."}]):
+            reply = handle("Mata wistharayak kiyanna puluwanda "
+                           "ada dawas gana?")
+        self.assertIn("Dubai", reply)
+        # 3 tool rounds + 1 final no-tools completion.
+        self.assertEqual(len(self.payloads), 4)
+        self.assertNotIn("tools", self.payloads[3])
+
+    def test_api_error_still_falls_back(self):
+        with mock.patch(
+                "core.models.api.urllib.request.urlopen",
+                side_effect=urllib.error.URLError("down")):
+            reply = handle("mata aluth idea ekak gana kiyanna")
+        self.assertIn("API ekata sambandha wenna bari una", reply)
+        self.assertIn("therenne na", reply)
 
 
 if __name__ == "__main__":

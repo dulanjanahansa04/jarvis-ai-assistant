@@ -1,0 +1,241 @@
+"""Stage 1 tools for the API brain (Dulanjan approved 2026-12-26).
+
+Until now JARVIS could only talk: the Gemini brain had no hands.
+This module gives it real, safe tools through OpenAI-compatible
+function calling, so "Dubai wala ada weather eka kohomada?" makes
+JARVIS search by itself and answer from the result, "mage gym eka
+heta 6ta mathaka thiyanna" really saves, and a feature request can
+create a real code proposal.
+
+Safety boundary (Stage 1): every tool here is read-only or writes
+only into JARVIS's own permanent memory, EXCEPT create_proposal,
+which only stores a PENDING proposal - Dulanjan's approval card
+still decides, exactly as before. There is deliberately NO tool
+that can publish, send, delete or approve anything; those are
+Stage 3 and will need his approval each time.
+
+The brain decides when to call a tool. Tool results go back to
+the brain, which writes the final reply in Dulanjan's language.
+A tool failure is returned as an error result for the brain to
+explain honestly - it never crashes the chat, and an API failure
+still falls back to the existing search/teach routing.
+"""
+
+import json
+
+from core import clock, memory
+from core.search import search as internet_search
+
+# Caps so a confused brain cannot stuff memory or queries.
+_MAX_QUERY = 300
+_MAX_KEY = 100
+_MAX_VALUE = 500
+_MAX_TEXT = 500
+_MAX_FEATURE = 500
+
+
+def _fn(name, description, properties, required):
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+TOOL_DEFINITIONS = [
+    _fn(
+        "search_internet",
+        "Search the internet for current or factual information "
+        "(weather, news, prices, who/what/where). Use this "
+        "whenever the answer may have changed or you are not "
+        "sure. Returns a short answer with its source.",
+        {"query": {"type": "string",
+                   "description": "Short search query, e.g. "
+                                  "'Dubai weather today'"}},
+        ["query"],
+    ),
+    _fn(
+        "get_time",
+        "Get the current date and time in Dulanjan's timezone "
+        "(Asia/Dubai). Use for any time/date question.",
+        {},
+        [],
+    ),
+    _fn(
+        "remember_fact",
+        "Save a fact Dulanjan asked JARVIS to remember into "
+        "permanent memory. Only when he asks to remember "
+        "something; never invent facts.",
+        {"key": {"type": "string",
+                 "description": "Short label, e.g. 'gym time'"},
+         "value": {"type": "string",
+                   "description": "The fact to remember"}},
+        ["key", "value"],
+    ),
+    _fn(
+        "recall_facts",
+        "List everything Dulanjan asked JARVIS to remember. Use "
+        "when he asks what JARVIS remembers about him.",
+        {},
+        [],
+    ),
+    _fn(
+        "add_reminder",
+        "Add a reminder to JARVIS's reminder list when Dulanjan "
+        "asks to be reminded of something.",
+        {"text": {"type": "string",
+                  "description": "What to remind him about"}},
+        ["text"],
+    ),
+    _fn(
+        "list_reminders",
+        "List Dulanjan's current reminders.",
+        {},
+        [],
+    ),
+    _fn(
+        "create_proposal",
+        "Create a code proposal for a new JARVIS feature/tool "
+        "Dulanjan asked for. This only stores a PENDING "
+        "proposal and shows him an approval card - nothing is "
+        "applied until he approves. Never claim the feature "
+        "was added.",
+        {"feature": {"type": "string",
+                     "description": "The feature Dulanjan wants, "
+                                    "in his words"}},
+        ["feature"],
+    ),
+]
+
+TOOL_NAMES = [tool["function"]["name"] for tool in TOOL_DEFINITIONS]
+
+
+def _clean(value, cap):
+    return str(value or "").strip()[:cap]
+
+
+def _search_internet(args, lang):
+    query = _clean(args.get("query"), _MAX_QUERY)
+    if not query:
+        return {"error": "empty search query"}
+    result = internet_search(query, lang)
+    if not result:
+        return {"query": query, "found": False,
+                "note": "No internet result found. Say so "
+                        "honestly; do not invent an answer."}
+    return {"query": query, "found": True,
+            "answer": result.get("answer", ""),
+            "source": result.get("source", ""),
+            "link": result.get("link", "")}
+
+
+def _get_time(args, lang):
+    now = clock.now()
+    return {"place": clock.place(lang),
+            "timezone": clock.tz_name(),
+            "date": now.strftime("%Y-%m-%d"),
+            "day": now.strftime("%A"),
+            "time": now.strftime("%I:%M %p").lstrip("0"),
+            "iso": now.isoformat(timespec="seconds")}
+
+
+def _remember_fact(args, lang):
+    key = _clean(args.get("key"), _MAX_KEY)
+    value = _clean(args.get("value"), _MAX_VALUE)
+    if not key or not value:
+        return {"error": "key and value are both needed"}
+    memory.remember(key, value)
+    return {"saved": True, "key": key.lower(), "value": value}
+
+
+def _recall_facts(args, lang):
+    facts = memory.all_facts()
+    return {"facts": facts, "count": len(facts)}
+
+
+def _add_reminder(args, lang):
+    text = _clean(args.get("text"), _MAX_TEXT)
+    if not text:
+        return {"error": "empty reminder text"}
+    memory.add_reminder(text)
+    return {"saved": True, "reminder": text,
+            "total_reminders": len(memory.all_reminders())}
+
+
+def _list_reminders(args, lang):
+    reminders = [item.get("text", "")
+                 for item in memory.all_reminders()]
+    return {"reminders": reminders, "count": len(reminders)}
+
+
+def _create_proposal(args, lang):
+    feature = _clean(args.get("feature"), _MAX_FEATURE)
+    if not feature:
+        return {"error": "empty feature request"}
+    # Lazy import: proposals imports the model layer, which
+    # imports this module through the API adapter.
+    from core import proposals
+    try:
+        proposal = proposals.generate_proposal(feature, lang)
+    except proposals.ProposalError as exc:
+        return {"created": False, "error": str(exc)}
+    # Approval gate: generate_proposal only ever stores pending.
+    return {"created": True,
+            "proposal_id": proposal["id"],
+            "title": proposal["title"],
+            "status": proposal.get("status", "pending"),
+            "applied": False,
+            "summary": proposals.summary_text(proposal, lang),
+            "note": "PENDING only. Dulanjan must approve the "
+                    "green card above the message box (or say "
+                    "'proposal %d allow karanna') before "
+                    "anything is applied. Tell him that; never "
+                    "claim the feature was added."
+                    % proposal["id"]}
+
+
+_HANDLERS = {
+    "search_internet": _search_internet,
+    "get_time": _get_time,
+    "remember_fact": _remember_fact,
+    "recall_facts": _recall_facts,
+    "add_reminder": _add_reminder,
+    "list_reminders": _list_reminders,
+    "create_proposal": _create_proposal,
+}
+
+
+def execute_tool(name, arguments, lang="singlish"):
+    """Run one tool; always return a JSON string for the brain.
+
+    Unknown tools and tool failures come back as an error result
+    the brain can explain - never an exception into the chat.
+    There is no publish/send/delete/approve tool to call.
+    """
+    handler = _HANDLERS.get(name)
+    if handler is None:
+        result = {"error": "unknown tool: %s" % name,
+                  "available_tools": TOOL_NAMES}
+    else:
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments) if arguments \
+                    else {}
+            except ValueError:
+                arguments = {}
+        if not isinstance(arguments, dict):
+            arguments = {}
+        try:
+            result = handler(arguments, lang)
+        except Exception as exc:  # noqa: BLE001 - explain, not crash
+            result = {"error": "tool %s failed: %s"
+                      % (name, type(exc).__name__)}
+    return json.dumps(result, ensure_ascii=False)

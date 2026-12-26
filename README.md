@@ -349,6 +349,28 @@ Wadagath tika:
   balanna. Sure nathnam Reject obanna - code ekata mukuth
   wenne na.
 
+## 5f. Stage 1 tools: JARVIS ta ath thiyenawa
+
+Kalin JARVIS ta katha karanna witharai puluwan. Dan API brain
+ekata (Gemini) real tools thiyenawa - deyak kiuwama eya
+thaniyama tool eka use karala, result eka aran uththare denawa:
+
+- **search_internet** - "Dubai wala ada weather eka kohomada?"
+  wage current/factual prashna walata thaniyama internet eke
+  hoyala uththare denawa.
+- **get_time** - Dubai welawa/dinaya hariyata gannawa.
+- **remember_fact / recall_facts** - "heta gym 6ta kiyala mathaka
+  thiyaganna" kiuwama permanent memory eke save karanawa.
+- **add_reminder / list_reminders** - reminders danna/balanna.
+- **create_proposal** - aluth feature ekak one kiuwama proposal
+  ekak hadanawa. Eth eka **pending witharai** - section 5e wage
+  oya card eka approve kaloth witharai apply wenne.
+
+Safety: me tools walin post danna, message yawanna, delete
+karanna, approve karanna **ba** - ehema tool ekak na. E dewal
+Stage 3 eke, oyage approval eka ekka witharai enne. API eka
+wada nathnam kalin wage search/teach fallback eka wada karanawa.
+
 ## 6. Self-healing (bug awoth)
 
 - Bug ekak awoth JARVIS crash wenne na; error eka
@@ -375,6 +397,7 @@ core/model.py     model interface eka (plug karanna)
 core/models/      rwkv.py / gpt4all.py / api.py (Groq free/DeepSeek) / rule.py
 core/memory.py    permanent memory + katha history (Postgres/file)
 core/proposals.py self-update proposals (Dulanjan approve kaloth witharai apply)
+core/tools.py     Stage 1 tools (search/time/memory/reminders/proposal-pending)
 core/search.py    internet search (keyless, JARVIS_SEARCH=off puluwan)
 core/clock.py     Dubai welawa (JARVIS_TZ, default Asia/Dubai)
 core/health.py    diagnose + safe auto-repair
