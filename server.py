@@ -24,7 +24,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from core import documents, kali, proposals
+from core import actions, documents, kali, proposals
 from core.engine import respond
 from core.stt import SpeechUnavailable, transcribe_bytes
 
@@ -132,6 +132,26 @@ class Handler(BaseHTTPRequestHandler):
             view["filename_txt"] = documents.filename(doc, "txt")
             view["filename_md"] = documents.filename(doc, "md")
             self._send_json(200, {"document": view})
+        elif path == "/api/actions":
+            # Stage 3 action cards (main token only). Content
+            # included so the card can show/copy the draft;
+            # approving never publishes/sends anything.
+            if not self._authorized():
+                self._send_json(401,
+                                {"error": "unauthorized - token one"})
+                return
+            items = [actions.public_view(a, with_content=True)
+                     for a in actions.all_actions()]
+            items.sort(key=lambda a: (
+                a["status"] not in ("pending_approval",
+                                    "approved_ready"),
+                -(a["id"] or 0)))
+            for item in items:
+                act = actions.get_action(item["id"])
+                item["copy_text"] = actions.copy_text(act)
+                item["filename_txt"] = actions.filename(act, "txt")
+                item["filename_md"] = actions.filename(act, "md")
+            self._send_json(200, {"actions": items})
         elif path == "/health":
             self._send_json(200, {"status": "ok", "service": "jarvis"})
         elif path in {"/", "/index.html"}:
@@ -163,11 +183,15 @@ class Handler(BaseHTTPRequestHandler):
             and parts[1] == "kali" and parts[2] == "jobs"
             and parts[3].isdigit()
             and parts[4] in {"approve", "reject"})
+        is_action_action = (
+            len(parts) == 4 and parts[0] == "api"
+            and parts[1] == "actions" and parts[2].isdigit()
+            and parts[3] in {"approve", "reject"})
         is_agent_action = path in {"/api/kali/agent/poll",
                                    "/api/kali/agent/result"}
         if path not in {"/command", "/api/chat", "/api/transcribe"} \
                 and not is_proposal_action and not is_kali_action \
-                and not is_agent_action:
+                and not is_action_action and not is_agent_action:
             self._send_json(404, {"error": "not found"})
             return
         # Agent endpoints accept the (separate) Kali token; every
@@ -192,6 +216,21 @@ class Handler(BaseHTTPRequestHandler):
                 "reply": reply,
                 "job": kali.public_view(job) if job else None,
             })
+            return
+        if is_action_action:
+            action_id = int(parts[2])
+            if parts[3] == "approve":
+                reply = actions.approve_action(action_id)
+            else:
+                reply = actions.reject_action(action_id)
+            action = actions.get_action(action_id)
+            view = (actions.public_view(action, with_content=True)
+                    if action else None)
+            if view:
+                view["copy_text"] = actions.copy_text(action)
+                view["filename_txt"] = actions.filename(action, "txt")
+                view["filename_md"] = actions.filename(action, "md")
+            self._send_json(200, {"reply": reply, "action": view})
             return
         if is_proposal_action:
             proposal_id = int(parts[2])

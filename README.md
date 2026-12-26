@@ -459,6 +459,26 @@ karaganna puluwan.
   download link eke yanne na
 
 
+## 5i. Stage 3 actions: draft eka, oyage approval eka, copy-ready
+
+JARVIS ta Facebook post ekak, message ekak, email ekak draft
+karanna kiuwama eya eka hadala approval card ekak pennanawa.
+Oya balala Approve obanna (nathnam "action 1 allow karanna"
+kiyanna). Reject karannath puluwan ("action 1 epa").
+
+Honest widiyata: JARVIS ta Facebook/email login na, e nisa
+approve kalata eka publish/send wenne NA. Approve unama card
+eke copy/download button enawa - eken aran oyama post/send
+karanna puluwan, nathnam Rocky ta denna, eya oyage approval
+eken post/send karai. JARVIS kawadawath "publish kala" kiyala
+boru kiyanne na.
+
+- "actions balanna" - draft karapu posts/messages list eka
+- "action 1 balanna" - ekak kiyawanna
+- "action 1 allow karanna" / "action 1 epa" - approve/reject
+- Kinds: facebook_post, message, email witharai
+
+
 ## 6. Self-healing (bug awoth)
 
 - Bug ekak awoth JARVIS crash wenne na; error eka
@@ -485,8 +505,9 @@ core/model.py     model interface eka (plug karanna)
 core/models/      rwkv.py / gpt4all.py / api.py (Groq free/DeepSeek) / rule.py
 core/memory.py    permanent memory + katha history (Postgres/file)
 core/proposals.py self-update proposals (Dulanjan approve kaloth witharai apply)
-core/tools.py     Stage 1+2 tools (weather/search/time/memory/reminders/proposal/kali/documents)
+core/tools.py     Stage 1+2+3 tools (weather/search/time/memory/reminders/proposal/kali/documents/actions)
 core/documents.py Stage 2 documents (permanent, download .txt/.md)
+core/actions.py   Stage 3 drafts (approve kaloth copy-ready, publish wenne na)
 core/kali.py      Kali job queue (Dulanjan approve kaloth witharai run)
 kali_agent.py     Lankawe Kali computer eke agent eka (outbound poll)
 core/weather.py   live weather (Open-Meteo + wttr.in fallback, keyless)

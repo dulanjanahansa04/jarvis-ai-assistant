@@ -61,6 +61,11 @@
   .documentCard h3 { color:#7fd4ff; }
   .documentCard .files { color:#b9d9f2; }
   .documentCard .download { flex:1; background:#1b7fd4; font-weight:600; }
+  .actionCard { background:#241a33; border:2px solid #8b5cf6; }
+  .actionCard h3 { color:#c4b5fd; }
+  .actionCard .files { color:#ddd6fe; }
+  .actionCard .copyBtn { flex:1; background:#7c3aed; font-weight:600; }
+  .actionCard pre { white-space:pre-wrap; }
   .proposal .reject { flex:1; background:#8c2f39; font-weight:600; }
   #tokenModal { display:none; position:fixed; inset:0; z-index:100;
                 background:rgba(4,10,20,.82); align-items:center;
@@ -221,6 +226,7 @@ async function send(message) {
   loadProposals();  // a feature request may have made a proposal card
   loadKaliJobs();   // a Kali request may have made a job card
   loadDocuments();  // a document may have been created
+  loadActions();    // a draft action may have been created
 }
 
 /* ---------- Self-update proposal cards (Dulanjan approves) ----------
@@ -257,7 +263,7 @@ async function loadProposals() {
   // Rebuild every time, in the fixed box directly above the
   // message input: a card buried in chat scroll (and never
   // re-shown) was invisible to Dulanjan (2026-12-26 screenshot).
-  proposalsBox.querySelectorAll('.proposal:not(.kaliCard):not(.documentCard)')
+  proposalsBox.querySelectorAll('.proposal:not(.kaliCard):not(.documentCard):not(.actionCard)')
     .forEach(el => el.remove());
   (data.proposals || [])
     .filter(p => p.status === 'pending')
@@ -455,6 +461,116 @@ function showDocumentCard(d) {
     });
     row.appendChild(btn);
   });
+  div.appendChild(row);
+  proposalsBox.appendChild(div);
+}
+
+/* ---------- Stage 3 action cards (draft -> approve -> copy) ----------
+   JARVIS cannot publish/send (no Facebook/email login): pending
+   cards get Approve/Reject; approved_ready cards get Copy +
+   Download so Dulanjan posts/sends it himself (or Rocky does
+   with his approval). Never labelled published. */
+async function loadActions() {
+  if (!token) return;
+  let data;
+  try {
+    const res = await proposalFetch('/api/actions');
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (e) { return; }
+  document.querySelectorAll('.actionCard').forEach(el => el.remove());
+  (data.actions || [])
+    .filter(a => a.status === 'pending_approval' ||
+                 a.status === 'approved_ready')
+    .slice(0, 5).forEach(showActionCard);
+  if (proposalsBox.firstChild)
+    proposalsBox.scrollIntoView({ behavior: 'smooth', block: 'end' });
+}
+
+function showActionCard(a) {
+  const div = document.createElement('div');
+  div.className = 'msg proposal actionCard';
+  const kindLabel = { facebook_post: 'Facebook post',
+                      message: 'Message', email: 'Email' }[a.kind] || a.kind;
+  const title = document.createElement('h3');
+  title.textContent = '✉️ Action #' + a.id + ' (' + kindLabel + '): ' + a.title;
+  div.appendChild(title);
+  if (a.target) {
+    const meta = document.createElement('p');
+    meta.className = 'files';
+    meta.textContent = 'Target: ' + a.target;
+    div.appendChild(meta);
+  }
+  const pre = document.createElement('pre');
+  pre.textContent = a.content || '';
+  div.appendChild(pre);
+  const note = document.createElement('p');
+  const row = document.createElement('div');
+  row.className = 'row';
+  if (a.status === 'pending_approval') {
+    note.textContent = 'Mama thama mukuth publish/send kale na. ' +
+      'Balala Approve hari Reject hari obanna.';
+    div.appendChild(note);
+    const approve = document.createElement('button');
+    approve.type = 'button'; approve.className = 'approve';
+    approve.textContent = '✅ Approve (allow karanna)';
+    const reject = document.createElement('button');
+    reject.type = 'button'; reject.className = 'reject';
+    reject.textContent = '❌ Reject (epa)';
+    const decide = async action => {
+      approve.disabled = reject.disabled = true;
+      approve.textContent = '⏳ Tikak inna...';
+      try {
+        const res = await proposalFetch(
+          '/api/actions/' + a.id + '/' + action, 'POST');
+        const data = await res.json().catch(() => ({}));
+        add('jarvis', data.reply || 'Podi prashnayak una.');
+        loadActions();
+      } catch (e) {
+        add('jarvis', 'Server ekata connect wenna bari una. Ayeth try karanna.');
+        approve.disabled = reject.disabled = false;
+        approve.textContent = '✅ Approve (allow karanna)';
+      }
+    };
+    approve.addEventListener('click', () => decide('approve'));
+    reject.addEventListener('click', () => decide('reject'));
+    row.appendChild(approve); row.appendChild(reject);
+  } else {
+    note.textContent = 'Approve karala ready ✅ Eth mama meka ' +
+      'publish/send kale na - JARVIS ta Facebook/email login na. ' +
+      'Copy/download karala oyama post/send karanna, nathnam ' +
+      'Rocky ta denna approval eken danna.';
+    div.appendChild(note);
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button'; copyBtn.className = 'copyBtn';
+    copyBtn.textContent = '📋 Copy karanna';
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(a.copy_text || a.content || '');
+        copyBtn.textContent = '✅ Copy una';
+      } catch (e) {
+        add('jarvis', 'Copy karanna bari una. Text eka select ' +
+                      'karala copy karanna, nathnam download karanna.');
+      }
+    });
+    row.appendChild(copyBtn);
+    ['txt', 'md'].forEach(ext => {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'copyBtn';
+      btn.textContent = '⬇️ .' + ext;
+      btn.addEventListener('click', () => {
+        const blob = new Blob([a.copy_text || a.content || ''],
+          { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = ext === 'md' ? a.filename_md : a.filename_txt;
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      });
+      row.appendChild(btn);
+    });
+  }
   div.appendChild(row);
   proposalsBox.appendChild(div);
 }
@@ -991,6 +1107,7 @@ add('jarvis', "Ayubowan! Mama JARVIS. 'udaw' kiyala type karanna, nathnam mic ek
 loadProposals();  // pending approval cards from earlier sessions
 loadKaliJobs();   // pending Kali job cards too
 loadDocuments();  // saved document download cards
+loadActions();    // pending/ready Stage 3 action cards
 </script>
 </body>
 </html>

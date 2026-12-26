@@ -72,7 +72,10 @@ def _empty():
             "kali_jobs": [], "kali_agent": {},
             # Stage 2 documents (core/documents.py): plain text
             # Dulanjan can download; permanent like history.
-            "documents": []}
+            "documents": [],
+            # Stage 3 actions (core/actions.py): drafts Dulanjan
+            # approves; JARVIS never publishes/sends itself.
+            "actions": []}
 
 
 def _normalize(data):
@@ -90,7 +93,8 @@ def _is_empty(data):
                 or data.get("reminders") or data.get("learned")
                 or data.get("history") or data.get("proposals")
                 or data.get("kali_jobs")
-                or data.get("documents"))
+                or data.get("documents")
+                or data.get("actions"))
 
 
 def _load_file():

@@ -7,12 +7,14 @@ JARVIS search by itself and answer from the result, "mage gym eka
 heta 6ta mathaka thiyanna" really saves, and a feature request can
 create a real code proposal.
 
-Safety boundary (Stage 1): every tool here is read-only or writes
-only into JARVIS's own permanent memory, EXCEPT create_proposal,
-which only stores a PENDING proposal - Dulanjan's approval card
-still decides, exactly as before. There is deliberately NO tool
-that can publish, send, delete or approve anything; those are
-Stage 3 and will need his approval each time.
+Safety boundary: every tool here is read-only or writes only
+into JARVIS's own permanent memory. create_proposal,
+request_kali_tool and draft_action (Stage 3) only store PENDING
+items - Dulanjan's approval card still decides. There is
+deliberately NO tool that can publish, send, delete or approve
+anything: JARVIS has no Facebook/email credentials, so an
+approved draft is copy-ready for Dulanjan (or Rocky, with his
+approval) to post/send. Never claim anything was published.
 
 The brain decides when to call a tool. Tool results go back to
 the brain, which writes the final reply in Dulanjan's language.
@@ -23,7 +25,7 @@ still falls back to the existing search/teach routing.
 
 import json
 
-from core import clock, documents, kali, memory, weather
+from core import actions, clock, documents, kali, memory, weather
 from core.search import search as internet_search
 
 # Caps so a confused brain cannot stuff memory or queries.
@@ -199,6 +201,37 @@ TOOL_DEFINITIONS = [
          "text": {"type": "string",
                   "description": "Text to append"}},
         ["document_id", "text"],
+    ),
+    _fn(
+        "draft_action",
+        "Draft a Facebook post, message or email Dulanjan asked "
+        "for (Stage 3). This only stores a PENDING draft and "
+        "shows him an approval card - JARVIS CANNOT publish or "
+        "send anything (no Facebook/email login). After he "
+        "approves it becomes copy-ready to copy/download; he "
+        "posts/sends it himself or Rocky does with his "
+        "approval. NEVER claim it was published or sent. Write "
+        "the full content in his language; use target for the "
+        "Page/person/email it is for.",
+        {"kind": {"type": "string",
+                  "enum": ["facebook_post", "message", "email"],
+                  "description": "What kind of draft"},
+         "title": {"type": "string",
+                   "description": "Short title / email subject"},
+         "content": {"type": "string",
+                     "description": "Full draft content"},
+         "target": {"type": "string",
+                    "description": "Page, person or email it "
+                                   "is for (may be empty)"}},
+        ["kind", "title", "content", "target"],
+    ),
+    _fn(
+        "list_actions",
+        "List Dulanjan's drafted actions (posts/messages/emails) "
+        "and their status: pending_approval, approved_ready "
+        "(copy-ready, NOT published) or rejected.",
+        {},
+        [],
     ),
 ]
 
@@ -380,6 +413,36 @@ def _append_document(args, lang):
             "title": doc["title"], "chars": len(doc["content"])}
 
 
+def _draft_action(args, lang):
+    try:
+        action = actions.create_action(
+            args.get("kind"), args.get("title"),
+            args.get("content"), args.get("target"))
+    except actions.ActionError as exc:
+        return {"created": False, "error": str(exc)}
+    return {"created": True, "action_id": action["id"],
+            "kind": action["kind"], "title": action["title"],
+            "target": action["target"],
+            "status": action["status"],
+            "published": False, "sent": False,
+            "summary": actions.summary_text(action, lang),
+            "note": "PENDING approval only. Nothing published "
+                    "or sent; JARVIS has no Facebook/email "
+                    "login. Dulanjan must approve the card "
+                    "above the message box (or say 'action %d "
+                    "allow karanna'); then it is copy-ready for "
+                    "him to post/send himself, or Rocky can "
+                    "with his approval. Never claim published."
+                    % action["id"]}
+
+
+def _list_actions(args, lang):
+    items = [actions.public_view(a) for a in actions.all_actions()]
+    return {"actions": items, "count": len(items),
+            "note": "approved_ready means copy-ready only; "
+                    "nothing was published or sent by JARVIS."}
+
+
 _HANDLERS = {
     "search_internet": _search_internet,
     "get_weather": _get_weather,
@@ -395,6 +458,8 @@ _HANDLERS = {
     "list_documents": _list_documents,
     "read_document": _read_document,
     "append_document": _append_document,
+    "draft_action": _draft_action,
+    "list_actions": _list_actions,
 }
 
 
@@ -403,7 +468,8 @@ def execute_tool(name, arguments, lang="singlish"):
 
     Unknown tools and tool failures come back as an error result
     the brain can explain - never an exception into the chat.
-    There is no publish/send/delete/approve tool to call.
+    There is no publish/send/delete/approve tool to call;
+    draft_action only makes a pending, copy-ready draft.
     """
     handler = _HANDLERS.get(name)
     if handler is None:

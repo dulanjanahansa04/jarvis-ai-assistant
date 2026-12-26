@@ -10,7 +10,8 @@ import socket
 import webbrowser
 
 from core import (brain, clock, health, language, memory, model,
-                  documents, kali, proposals, search, weather, wifi)
+                  actions, documents, kali, proposals, search,
+                  weather, wifi)
 
 SITES = {
     "google": "https://www.google.com",
@@ -41,6 +42,9 @@ HELP = {
   kali job <අංකය> epa     - Kali job එක reject කරන්න
   documents බලන්න          - හදපු documents බලන්න
   document <අංකය> බලන්න   - document එකක් බලන්න/download කරන්න
+  actions බලන්න            - draft කරපු posts/messages බලන්න
+  action <අංකය> allow karanna - draft එක approve කරන්න (publish වෙන්නේ නැහැ)
+  action <අංකය> epa        - draft එක reject කරන්න
   සටහන <text>             - සටහනක් දාන්න
   සටහන්                    - සටහන් බලන්න
   මතක් කරන්න <text>       - reminder එකක් දාන්න
@@ -74,6 +78,9 @@ HELP = {
   kali job <ankaya> epa    - Kali job eka reject karanna
   documents balanna        - hadapu documents balanna
   document <ankaya> balanna - document ekak balanna/download karanna
+  actions balanna          - draft karapu posts/messages balanna
+  action <ankaya> allow karanna - draft eka approve karanna (publish wenne na)
+  action <ankaya> epa      - draft eka reject karanna
   satahana <text>          - satahanak danna
   satahan                  - satahan balanna
   mathak karanna <text>    - reminder ekak danna
@@ -113,6 +120,9 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   kali job <number> epa    - reject a Kali job
   documents                - see saved documents
   document <number>        - read/download a document
+  actions                  - see drafted posts/messages/emails
+  action <number> allow karanna - approve a draft (not published)
+  action <number> epa      - reject a draft
   status                   - check if internet is available
   diagnose                 - self-check and safe auto-repair
   model                    - which AI model is plugged in
@@ -1154,6 +1164,32 @@ def handle(command):
                         "E ankaye document ekak na.",
                         "There is no document with that number.")
         return documents.read_text(doc, lang)
+
+    # --- Stage 3 actions: draft, Dulanjan approves, copy-ready ---
+    # JARVIS has no Facebook/email login: approve NEVER publishes.
+    if cmd in {"actions", "actions balanna", "action balanna",
+               "actions බලන්න", "show actions", "drafts balanna"}:
+        return actions.list_text(lang)
+    match = re.match(
+        r"action\s+#?(\d+)(?:\s+eka)?\s+(?:allow karanna|"
+        r"allow|approve|approve karanna|hari|ow)$", cmd)
+    if match:
+        return actions.approve_action(int(match.group(1)), lang)
+    match = re.match(
+        r"action\s+#?(\d+)(?:\s+eka)?\s+(?:epa|reject|"
+        r"reject karanna|cancel karanna)$", cmd)
+    if match:
+        return actions.reject_action(int(match.group(1)), lang)
+    match = re.match(
+        r"action\s+#?(\d+)(?:\s+eka)?\s*(?:balanna|බලන්න)?$",
+        cmd)
+    if match:
+        action = actions.get_action(int(match.group(1)))
+        if action is None:
+            return pick("ඒ අංකයේ action එකක් නැහැ.",
+                        "E ankaye action ekak na.",
+                        "There is no action with that number.")
+        return actions.read_text(action, lang)
 
     # --- learned answers: what Dulanjan taught beats guessing ---
     learned = memory.find_learned(text)

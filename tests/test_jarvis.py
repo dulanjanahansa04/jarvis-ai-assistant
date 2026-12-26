@@ -29,7 +29,8 @@ os.environ.pop("JARVIS_API_KEY", None)
 # Tests never hit the real internet; search tests mock it.
 os.environ["JARVIS_SEARCH"] = "off"
 
-from core import (brain, clock, commands, documents, health,
+from core import (actions, brain, clock, commands, documents,
+                  health,
                   kali, language,
                   memory,
                   model, proposals, search, stt, tools, tts,
@@ -951,7 +952,7 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertLess(html.index('id="proposals"'),
                         html.index('id="form"'))
         # Cards rebuild every load (Kali cards kept separate).
-        self.assertIn("querySelectorAll('.proposal:not(.kaliCard):not(.documentCard)')",
+        self.assertIn("querySelectorAll('.proposal:not(.kaliCard):not(.documentCard):not(.actionCard)')",
                       html)
         self.assertNotIn("shownProposals", html)
 
@@ -1853,9 +1854,11 @@ class TestStage1Tools(unittest.TestCase):
              "create_proposal", "request_kali_tool",
              "get_kali_status", "create_document",
              "list_documents", "read_document",
-             "append_document"])
-        for name in ("publish_post", "send_message", "delete",
-                     "approve_proposal", "approve_kali_job",
+             "append_document", "draft_action",
+             "list_actions"])
+        for name in ("publish_post", "send_message", "send_email",
+                     "delete", "approve_proposal",
+                     "approve_kali_job", "approve_action",
                      "delete_document", "run_shell"):
             result = json.loads(tools.execute_tool(name, {}))
             self.assertIn("unknown tool", result["error"])
@@ -2125,6 +2128,154 @@ class TestStage2Documents(unittest.TestCase):
             self.assertNotIn("content", data["documents"][0])
             status, _ = call("/api/documents/999", token="main-token")
             self.assertEqual(status, 404)
+        finally:
+            httpd.shutdown()
+            os.environ.pop("JARVIS_TOKEN", None)
+
+
+class TestStage3Actions(unittest.TestCase):
+    """Stage 3: draft -> Dulanjan approves -> copy-ready only.
+
+    JARVIS has no Facebook/email credentials, so approval must
+    NEVER publish/send or claim it did.
+    """
+
+    def setUp(self):
+        data = memory._load()
+        data["actions"] = []
+        memory._save(data)
+
+    def test_brain_tool_drafts_pending_only(self):
+        result = json.loads(tools.execute_tool(
+            "draft_action",
+            {"kind": "facebook_post", "title": "Mythical Heart post",
+             "content": "Hitha touch karana wadanak...",
+             "target": "Mythical Heart"}))
+        self.assertTrue(result["created"])
+        self.assertEqual(result["status"], "pending_approval")
+        self.assertFalse(result["published"])
+        self.assertFalse(result["sent"])
+        self.assertIn("mukuth publish/send kale na",
+                      result["summary"])
+        action = actions.get_action(result["action_id"])
+        self.assertEqual(action["status"], "pending_approval")
+        listed = json.loads(tools.execute_tool("list_actions", {}))
+        self.assertEqual(listed["count"], 1)
+        self.assertFalse(listed["actions"][0]["published"])
+        # Bad kind refused, nothing stored.
+        bad = json.loads(tools.execute_tool(
+            "draft_action",
+            {"kind": "tweet", "title": "x", "content": "y",
+             "target": ""}))
+        self.assertFalse(bad["created"])
+        self.assertEqual(len(actions.all_actions()), 1)
+
+    def test_approve_is_copy_ready_never_published(self):
+        action = actions.create_action(
+            "email", "Job application", "Ayubowan, mama Dulanjan.",
+            "hr@example.com")
+        reply = handle("action %d allow karanna" % action["id"])
+        stored = actions.get_action(action["id"])
+        self.assertEqual(stored["status"], "approved_ready")
+        # Honest: explicitly NOT published/sent, copy guidance.
+        self.assertIn("publish/send kale na", reply)
+        self.assertIn("copy/download", reply)
+        self.assertIn("Rocky", reply)
+        self.assertIn("Ayubowan, mama Dulanjan.", reply)
+        self.assertNotIn("publish kala ✅", reply)
+        self.assertNotIn("send kala ✅", reply)
+        # Copy text carries subject/target for email.
+        copy = actions.copy_text(stored)
+        self.assertIn("Subject: Job application", copy)
+        self.assertIn("To: hr@example.com", copy)
+        # Re-approve stays ready, still not published.
+        again = handle("action %d allow karanna." % action["id"])
+        self.assertIn("danatamath approve karala ready", again)
+        self.assertIn("publish/send kale na", again)
+        # List/read exact phrases.
+        self.assertIn("approved_ready", handle("actions balanna"))
+        self.assertIn("publish/send kale na",
+                      handle("action %d balanna" % action["id"]))
+
+    def test_reject_and_unknown(self):
+        action = actions.create_action(
+            "message", "Sahodarayata", "Kohomada?", "brother")
+        reply = handle("action %d epa" % action["id"])
+        self.assertIn("reject kala", reply)
+        self.assertIn("Mukuth publish/send une na", reply)
+        self.assertEqual(actions.get_action(action["id"])["status"],
+                         "rejected")
+        # Rejected cannot be approved afterwards.
+        reply = handle("action %d allow karanna" % action["id"])
+        self.assertIn("danatamath rejected", reply)
+        self.assertIn("action ekak na",
+                      handle("action 999 allow karanna"))
+        data = memory._load()
+        data["actions"] = []
+        memory._save(data)
+        self.assertIn("Thama actions na", handle("actions balanna"))
+        # Caps / empty content.
+        with self.assertRaises(actions.ActionError):
+            actions.create_action("message", "T", "  ")
+        big = actions.create_action(
+            "message", "T" * 500, "x" * 30000)
+        self.assertLessEqual(len(big["title"]),
+                             actions.MAX_TITLE_LEN)
+        self.assertLessEqual(len(big["content"]),
+                             actions.MAX_CONTENT_LEN)
+        self.assertNotIn("/", actions.filename(
+            {"id": 1, "title": "../../etc/passwd"}))
+
+    def test_action_endpoints_require_token_and_never_publish(self):
+        import server as server_module
+        action = actions.create_action(
+            "facebook_post", "DHK post", "Design tip ekak.",
+            "DHK Graphic")
+        os.environ["JARVIS_TOKEN"] = "main-token"
+        httpd = server_module.make_server("127.0.0.1", 0)
+        thread = threading.Thread(target=httpd.serve_forever,
+                                  daemon=True)
+        thread.start()
+        base = "http://127.0.0.1:%d" % httpd.server_address[1]
+
+        def call(path, token=None, method="GET"):
+            req = urllib.request.Request(base + path, method=method)
+            if token:
+                req.add_header("Authorization", "Bearer " + token)
+            try:
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    return resp.status, json.loads(
+                        resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                return exc.code, json.loads(
+                    exc.read().decode("utf-8"))
+
+        try:
+            status, _ = call("/api/actions")
+            self.assertEqual(status, 401)
+            status, _ = call("/api/actions/%d/approve" % action["id"],
+                             method="POST")
+            self.assertEqual(status, 401)
+            self.assertEqual(
+                actions.get_action(action["id"])["status"],
+                "pending_approval")
+            status, data = call("/api/actions", token="main-token")
+            self.assertEqual(status, 200)
+            self.assertEqual(data["actions"][0]["status"],
+                             "pending_approval")
+            self.assertFalse(data["actions"][0]["published"])
+            self.assertIn("Design tip", data["actions"][0]["copy_text"])
+            status, data = call(
+                "/api/actions/%d/approve" % action["id"],
+                token="main-token", method="POST")
+            self.assertEqual(status, 200)
+            self.assertEqual(data["action"]["status"],
+                             "approved_ready")
+            self.assertFalse(data["action"]["published"])
+            self.assertFalse(data["action"]["sent"])
+            self.assertIn("publish/send kale na", data["reply"])
+            self.assertTrue(
+                data["action"]["filename_txt"].endswith(".txt"))
         finally:
             httpd.shutdown()
             os.environ.pop("JARVIS_TOKEN", None)
