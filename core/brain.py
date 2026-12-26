@@ -148,6 +148,8 @@ def reply(text, lang=None):
             "- reminders දාන්න සහ බලන්න ('මතක් කරන්න ...')\n"
             "- ගණන් හදන්න ('12 + 5 කීයද')\n"
             "- කතා කරන්න, joke එකක් කියන්න\n"
+            "- internet එකෙන් හොයන්න ('හොයන්න: ...')\n"
+            "- ඔබ උගන්නන දේවල් ඉගෙන ගන්න ('ඉගෙන ගන්න: ...')\n"
             "සම්පූර්ණ ලැයිස්තුවට 'උදව්' කියලා type කරන්න.",
             "Mata karanna puluwan dewal:\n"
             "- Welawa saha dinaya kiyanna ('welawa', 'dinaya')\n"
@@ -157,6 +159,8 @@ def reply(text, lang=None):
             "- Reminders danna saha balanna ('mathak karanna ...')\n"
             "- Ganan hadanna ('12 + 5 kiyada')\n"
             "- Katha karanna, joke ekak kiyanna\n"
+            "- Internet eken hoyanna ('hoyanna: ...')\n"
+            "- Oya ugannana dewal igena ganna ('igena ganna: ...')\n"
             "Sampurna list ekata 'udaw' kiyala type karanna.",
             "Things I can do:\n"
             "- Tell the time and date ('time', 'date')\n"
@@ -165,6 +169,8 @@ def reply(text, lang=None):
             "- Save and show reminders ('remind me ...')\n"
             "- Do arithmetic ('12 + 5')\n"
             "- Chat and tell a joke\n"
+            "- Look things up online ('search: ...')\n"
+            "- Learn what you teach me ('learn: ...')\n"
             "Type 'help' for the full list.",
         )
     if any(p in lower for p in _SMART):

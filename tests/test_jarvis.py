@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -24,8 +25,11 @@ os.environ["JARVIS_DATA_DIR"] = _TMP
 os.environ.pop("JARVIS_MODEL", None)
 os.environ.pop("JARVIS_TOKEN", None)
 os.environ.pop("JARVIS_API_KEY", None)
+# Tests never hit the real internet; search tests mock it.
+os.environ["JARVIS_SEARCH"] = "off"
 
-from core import brain, health, language, memory, model, stt, tts  # noqa: E402
+from core import (brain, commands, health, language, memory,
+                  model, search, stt, tts)  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
 from core.engine import respond  # noqa: E402
 
@@ -215,6 +219,90 @@ class TestLearning(unittest.TestCase):
         self.assertEqual(memory.MAX_LEARNED, 500)
         reply = handle("igena ganna: " + "x" * 400 + " = y")
         self.assertIn("diga wadiyi", reply)
+
+
+class TestSearch(unittest.TestCase):
+    """Internet search: mocked network, learning still wins."""
+
+    def setUp(self):
+        os.environ["JARVIS_SEARCH"] = "on"
+
+    def tearDown(self):
+        os.environ["JARVIS_SEARCH"] = "off"
+
+    def test_duckduckgo_parsing(self):
+        payload = {"AbstractText": "Colombo is a city in Sri Lanka.",
+                   "AbstractSource": "Wikipedia",
+                   "AbstractURL": "https://en.wikipedia.org/wiki/Colombo"}
+        with mock.patch.object(search, "_fetch_json",
+                               return_value=payload):
+            result = search.search("Colombo", "en")
+        self.assertIn("Colombo is a city", result["answer"])
+        self.assertEqual(result["source"], "Wikipedia")
+        self.assertIn("wikipedia.org", result["link"])
+
+    def test_wikipedia_summary_parsing(self):
+        def fake_fetch(url):
+            if "duckduckgo" in url:
+                return {}
+            return {"extract": "Albert Einstein was a physicist.",
+                    "content_urls": {"desktop": {
+                        "page": "https://en.wikipedia.org/wiki/"
+                                "Albert_Einstein"}}}
+        with mock.patch.object(search, "_fetch_json",
+                               side_effect=fake_fetch):
+            result = search.search("Albert Einstein", "singlish")
+        self.assertIn("physicist", result["answer"])
+        self.assertEqual(result["source"], "Wikipedia")
+
+    def test_offline_returns_none(self):
+        with mock.patch.object(search, "_fetch_json",
+                               side_effect=OSError("offline")):
+            self.assertIsNone(search.search("Albert Einstein", "en"))
+
+    def test_search_disabled_by_env(self):
+        os.environ["JARVIS_SEARCH"] = "off"
+        self.assertFalse(search.enabled())
+        self.assertIsNone(search.search("Colombo", "en"))
+        self.assertIn("off", handle("hoyanna: Colombo"))
+
+    def test_explicit_search_command(self):
+        found = {"answer": "Einstein was a physicist.",
+                 "source": "Wikipedia",
+                 "link": "https://en.wikipedia.org/wiki/Albert_Einstein"}
+        with mock.patch.object(commands.search, "search",
+                               return_value=found):
+            reply = handle("hoyanna: Albert Einstein")
+            self.assertIn("physicist", reply)
+            self.assertIn("Moolashraya: Wikipedia", reply)
+            reply = handle("internet eken hoyanna Albert Einstein")
+            self.assertIn("physicist", reply)
+            reply = handle("search: Albert Einstein")
+            self.assertIn("Source: Wikipedia", reply)
+
+    def test_unknown_question_searches_then_teaches(self):
+        found = {"answer": "Sri Jayawardenepura Kotte.",
+                 "source": "DuckDuckGo", "link": ""}
+        with mock.patch.object(commands.search, "search",
+                               return_value=found):
+            reply = handle("Sri Lanka aganuwara mokakda?")
+            self.assertIn("Kotte", reply)
+        # Not found / offline: existing teach flow still answers.
+        with mock.patch.object(commands.search, "search",
+                               return_value=None):
+            reply = handle("mage gedara koheda")
+            self.assertIn("therenne na", reply)
+
+    def test_learned_answer_beats_search(self):
+        handle("igena ganna: mage kamathima paata mokakda = nil paata")
+        with mock.patch.object(commands.search, "search") as mocked:
+            reply = handle("mage kamathima paata mokakda?")
+            self.assertIn("nil paata", reply)
+            mocked.assert_not_called()
+
+    def test_help_and_privacy_mention_search(self):
+        self.assertIn("hoyanna:", handle("udaw"))
+        self.assertIn("JARVIS_SEARCH=off", handle("privacy"))
 
 
 class TestModelInterface(unittest.TestCase):

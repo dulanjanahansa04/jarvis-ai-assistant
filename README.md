@@ -67,6 +67,18 @@ Eyata therenne nathi deyak ahuwaama, `uththare: <uththare>`
 kiyala ugannanna puluwan. Ugannapu dewal memory file eke
 thiyenne; free cloud restart unoth reset wenna puluwan.
 
+Internet eken hoyannath puluwan (API key one na):
+```text
+hoyanna: Albert Einstein
+Sri Lanka aganuwara mokakda?
+```
+Ugannapu uththara mulinma enawa; eyata therenne nathi
+prashnayak nam internet eken hoyala moolashraya ekka kiyanawa.
+Hoyaganna bari unoth ugannanna illanawa. Search karaddi
+prashnaye wachana witharai DuckDuckGo / Wikipedia ekata yanne,
+memory ho notes yanne na. Search nawaththanna:
+`JARVIS_SEARCH=off` (ethakota sampurnayenma offline).
+
 Sinhala akurinuth puluwan: `වෙලාව`, `උදව්`, `මගේ නම මොකක්ද`.
 English walinuth puluwan: `time`, `help`.
 JARVIS uththara denne oya type karapu bhashawenma - bhasha mix
@@ -154,6 +166,7 @@ core/brain.py     offline rule brain eka (default)
 core/model.py     model interface eka (plug karanna)
 core/models/      rwkv.py / gpt4all.py / api.py (DeepSeek) / rule.py
 core/memory.py    local JSON memory (database one na)
+core/search.py    internet search (keyless, JARVIS_SEARCH=off puluwan)
 core/health.py    diagnose + safe auto-repair
 core/stt.py       offline katha ahenna (optional)
 core/tts.py       offline katha karanna (optional, eSpeak fallback)

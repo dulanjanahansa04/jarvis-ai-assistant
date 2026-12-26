@@ -10,7 +10,7 @@ import socket
 import webbrowser
 from datetime import datetime
 
-from core import brain, health, language, memory, model
+from core import brain, health, language, memory, model, search
 
 SITES = {
     "google": "https://www.google.com",
@@ -30,6 +30,7 @@ HELP = {
   පිළිතුර: <පිළිතුර>        - අන්තිම ප්‍රශ්නයට උගන්නන්න
   ඉගෙන ගත් දේවල්          - උගන්නපු දේවල් බලන්න
   ඉගෙන ගත් එක අමතක කරන්න: <ප්‍රශ්නය> - උගන්නපු එකක් අමතක කරන්න
+  හොයන්න: <දෙය>           - internet එකෙන් හොයලා කියන්න
   සටහන <text>             - සටහනක් දාන්න
   සටහන්                    - සටහන් බලන්න
   මතක් කරන්න <text>       - reminder එකක් දාන්න
@@ -52,6 +53,7 @@ HELP = {
   uththare: <uththare>     - anthima prashneta ugannanna
   igena gath dewal         - ugannapu dewal balanna
   igena gath eka amathaka karanna: <prashnaya> - ugannapu ekak amathaka karanna
+  hoyanna: <deya>          - internet eken hoyala kiyanna
   satahana <text>          - satahanak danna
   satahan                  - satahan balanna
   mathak karanna <text>    - reminder ekak danna
@@ -80,7 +82,7 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   reminders                - show reminders
   reminder <number> done   - finish a reminder
   open <site>              - open google / youtube / github (internet)
-  search <words>           - search the web (internet)
+  search: <thing>          - look it up on the internet and tell you
   status                   - check if internet is available
   diagnose                 - self-check and safe auto-repair
   model                    - which AI model is plugged in
@@ -161,6 +163,36 @@ def _teach_reply(lang, question, answer):
         "Igena gaththa! '%s' ahuwoth mama kiyanne: %s"
         % (question, answer),
         "Learned it! If you ask '%s' I'll say: %s" % (question, answer))
+
+
+def _search_reply(lang, query):
+    """Answer from the internet, with source. None if not found."""
+    result = search.search(query, lang)
+    if not result:
+        return None
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    source = result.get("source") or "internet"
+    link = result.get("link") or ""
+    footer = pick("\n(මූලාශ්‍රය: %s%s)", "\n(Moolashraya: %s%s)",
+                  "\n(Source: %s%s)") % (
+                      source, (" - " + link) if link else "")
+    return result["answer"] + footer
+
+
+_QUESTION_WORDS = (
+    "mokakda", "mokadda", "kawda", "kawuda", "koheda", "kawadda",
+    "kiyada", "kohomada", "ai ", "what", "who", "where", "when",
+    "why", "how", "which",
+    "මොකක්ද", "කවුද", "කොහෙද", "කවදාද", "කීයද", "කොහොමද", "ඇයි",
+)
+
+
+def _looks_like_question(text):
+    lower = text.strip().lower()
+    if lower.endswith("?"):
+        return True
+    return any(w in lower for w in _QUESTION_WORDS)
+
 
 
 def handle(command):
@@ -421,14 +453,20 @@ def handle(command):
             "ඔබේ දේවල් ඔබේම device එකේ විතරයි තියෙන්නේ. මම "
             "telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ, "
             "camera එකෙන් මුහුණු ගන්නේ නැහැ. ඔබ කියන දේ විතරයි "
-            "මම මතක තියාගන්නේ.",
+            "මම මතක තියාගන්නේ. Internet හොයද්දී ප්‍රශ්නයේ "
+            "වචන විතරයි search එකට යන්නේ; JARVIS_SEARCH=off "
+            "දාලා ඒක නවත්තන්න පුළුවන්.",
             "Oyage dewal oyagema device eke witharai thiyenne. Mama "
             "telemetry yawanne na, social media hoyanne na, camera "
             "eken muhunu ganne na. Oya kiyana de witharai mama "
-            "mathaka thiyaganne.",
+            "mathaka thiyaganne. Internet hoyaddi prashnaye "
+            "wachana witharai search ekata yanne; "
+            "JARVIS_SEARCH=off dala eka nawaththanna puluwan.",
             "Your data stays on your own device. No telemetry, no "
             "social-media searching, no face capture. I only "
-            "remember what you tell me to remember.")
+            "remember what you tell me to remember. Internet "
+            "search sends only your question words; set "
+            "JARVIS_SEARCH=off to disable it.")
 
     if lower.startswith("open "):
         site = lower[5:].strip()
@@ -448,16 +486,33 @@ def handle(command):
         return pick("%s open කරනවා..." % site, "%s open karanawa..." % site,
                     "Opening %s..." % site)
 
-    if lower.startswith("search "):
-        query = text[7:].strip()
-        if not is_online():
-            return pick("දැන් offline නිසා web search කරන්න බැහැ.",
-                        "Dan offline nisa web search karanna ba.",
-                        "You're offline, so I can't search the web now.")
-        webbrowser.open(
-            "https://www.google.com/search?q=" + query.replace(" ", "+"))
-        return pick("'%s' හොයනවා..." % query, "'%s' hoyanawa..." % query,
-                    "Searching for '%s'..." % query)
+    # --- explicit internet search (learned answers already won) ---
+    match = re.match(
+        r"(?:hoyanna|internet eken hoyanna|search|හොයන්න|"
+        r"internet එකෙන් හොයන්න)\s*[:\-]?\s+(.+)$",
+        text, re.IGNORECASE | re.DOTALL)
+    if match:
+        query = match.group(1).strip()
+        if not search.enabled():
+            return pick(
+                "Internet search එක off කරලා තියෙන්නේ "
+                "(JARVIS_SEARCH=off).",
+                "Internet search eka off karala thiyenne "
+                "(JARVIS_SEARCH=off).",
+                "Internet search is turned off (JARVIS_SEARCH=off).")
+        found = _search_reply(lang, query)
+        if found:
+            return found
+        memory.set_last_unknown(query)
+        return pick(
+            "'%s' ගැන internet එකෙන් හොයාගන්න බැරි වුණා. "
+            "ඔබ දන්නවා නම් මට උගන්නන්න: 'පිළිතුර: <පිළිතුර>'."
+            % query,
+            "'%s' gana internet eken hoyaganna bari una. "
+            "Oya dannawa nam mata ugannanna: 'uththare: <uththare>'."
+            % query,
+            "I couldn't find '%s' on the internet. If you know, "
+            "teach me: 'answer: <answer>'." % query)
 
     # --- fuzzy intents: word order / extra words still match ---
     words = set(re.findall(r"[a-z']+", lower))
@@ -496,14 +551,20 @@ def handle(command):
             "ඔබේ දේවල් ඔබේම device එකේ විතරයි තියෙන්නේ. මම "
             "telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ, "
             "camera එකෙන් මුහුණු ගන්නේ නැහැ. ඔබ කියන දේ විතරයි "
-            "මම මතක තියාගන්නේ.",
+            "මම මතක තියාගන්නේ. Internet හොයද්දී ප්‍රශ්නයේ "
+            "වචන විතරයි search එකට යන්නේ; JARVIS_SEARCH=off "
+            "දාලා ඒක නවත්තන්න පුළුවන්.",
             "Oyage dewal oyagema device eke witharai thiyenne. Mama "
             "telemetry yawanne na, social media hoyanne na, camera "
             "eken muhunu ganne na. Oya kiyana de witharai mama "
-            "mathaka thiyaganne.",
+            "mathaka thiyaganne. Internet hoyaddi prashnaye "
+            "wachana witharai search ekata yanne; "
+            "JARVIS_SEARCH=off dala eka nawaththanna puluwan.",
             "Your data stays on your own device. No telemetry, no "
             "social-media searching, no face capture. I only "
-            "remember what you tell me to remember.")
+            "remember what you tell me to remember. Internet "
+            "search sends only your question words; set "
+            "JARVIS_SEARCH=off to disable it.")
     if "model" in words and any(
             w in lower for w in ("mokakda", "mokadda", "what", "which",
                                  "balanna", "wisthara")):
@@ -527,6 +588,12 @@ def handle(command):
     answer = brain.reply(text, lang)
     if answer:
         return answer
+    # Unknown question: try the internet before asking to be taught.
+    # Learned answers and known commands above always win.
+    if _looks_like_question(text):
+        found = _search_reply(lang, text)
+        if found:
+            return found
     if model.current_name() == "rule":
         # Unknown: remember it so "uththare: ..." can teach it.
         memory.set_last_unknown(text)
