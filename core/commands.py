@@ -268,30 +268,108 @@ def _short(text, limit=120):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def _history_recall_reply(lang):
-    """'Api kalin katha kale mokakda?' - from permanent history.
+def _is_recall_request(lower):
+    """'Kalin monada kare/katha kare?', 'mathakada kalin...' etc.
 
-    Works in rule/offline mode too: this is the brain-swap promise.
-    Talk through the free API today, remove it later, still recall.
+    Answered locally + instantly from permanent history - never
+    sent to the API brain, which sounded like it had forgotten
+    (Dulanjan, 2026-12-26: "eyata thama ekaparatama mathaka nane
+    kalin monada kare kiyala").
+    """
+    if "patanganna" in lower or "patan ganna" in lower:
+        return False  # resume, handled separately
+    patterns = (
+        r"kalin\b.*\b(monada|monawada|mokakda|mokadda|kare|"
+        r"karapu|katha|kiwwe|une)\b",
+        r"\b(monada|monawada)\b.*\bkalin\b.*\b(kare|katha|une)\b",
+        r"mathakada\b.*\b(kalin|api|oya|mama)\b",
+        r"kalin\b.*mathakada",
+        r"anthimata\b.*\b(monada|mokakda|kare|katha)\b",
+        r"api\b.*\b(katha kale|katha karapu|kare)\b.*"
+        r"\b(mokakda|monada|monawada)\b",
+        r"what did we (do|talk|discuss)",
+        r"do you remember what",
+        r"what (have|did) (we|you) (done|do) (before|earlier|last)",
+        r"කලින්.*(මොනවද|මොකක්ද|කළේ|කතා|කිව්වේ)",
+        r"මතකද.*කලින්",
+        r"අන්තිමට.*(මොනවද|කළේ|කතා)",
+    )
+    return any(re.search(p, lower) for p in patterns)
+
+
+def _history_recall_reply(lang):
+    """Instant recall from permanent history+proposals+facts.
+
+    No API call: this must work immediately, offline, and after
+    any brain swap. Summarizes the last real topics/actions with
+    dates, recent proposals and remembered facts.
     """
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
-    turns = memory.all_history(limit=5)
-    if not turns:
+    data = memory._load()  # one load for history+facts
+    turns = [t for t in data.get("history", [])
+             if isinstance(t, dict)]
+    # Last substantive topics, newest last, skipping trivial,
+    # recall/resume and proposal approve/list turns.
+    topics, seen = [], set()
+    for turn in reversed(turns):
+        user = str(turn.get("user", "")).strip()
+        lower = user.lower().strip(".!?…").strip()
+        if not lower or lower in _TRIVIAL_TURNS:
+            continue
+        if _is_recall_request(lower) or _is_resume_request(lower):
+            continue
+        if re.match(r"proposal\s+#?\d+", lower):
+            continue
+        if lower in seen:
+            continue
+        seen.add(lower)
+        topics.append(turn)
+        if len(topics) >= 5:
+            break
+    topics.reverse()
+    items = proposals.all_proposals()[-3:]
+    facts = data.get("facts", {})
+    if not topics and not items and not facts:
         return pick(
-            "අපි කලින් කතා කරපු දෙයක් මගේ history එකේ නැහැ තාම.",
-            "Api kalin katha karapu deyak mage history eke na thama.",
-            "There's no past conversation in my history yet.")
-    header = pick("අපි කලින් කතා කළේ මේවා ගැන:\n",
-                  "Api kalin katha kale mewa gana:\n",
-                  "We talked about these recently:\n")
-    lines = []
-    for turn in turns:
+            "අපි කලින් කරපු/කතා කරපු දෙයක් මගේ history එකේ "
+            "නැහැ තාම.",
+            "Api kalin karapu/katha karapu deyak mage history "
+            "eke na thama.",
+            "There's nothing we did or talked about in my "
+            "history yet.")
+    lines = [pick("ඔව්, මතකයි. අපි කලින් කතා කළේ/කළේ මේවා:",
+                  "Ow, mathakai. Api kalin katha kale/kare mewa:",
+                  "Yes, I remember. We talked about / did these:")]
+    for turn in topics:
         when = str(turn.get("at", ""))[:16].replace("T", " ")
         lines.append("- %s %s" % (when, _short(turn.get("user", ""))))
-    footer = pick("\nසම්පූර්ණයෙන්ම බලන්න 'history බලන්න' කියන්න.",
-                  "\nSampurnayenma balanna 'history balanna' kiyanna.",
-                  "\nSay 'history' to see the full conversation.")
-    return header + "\n".join(lines) + footer
+    if items:
+        lines.append(pick("Code proposals:",
+                          "Code proposals:", "Code proposals:"))
+        for item in items:
+            when = str(item.get("created", ""))[:16].replace("T", " ")
+            lines.append("- #%d [%s] %s (%s)"
+                         % (item.get("id"), item.get("status"),
+                            _short(item.get("title", ""), 80), when))
+    if facts:
+        lines.append(pick(
+            "මතක තියාගත් දේවල්: %s" % ", ".join(
+                "%s=%s" % kv for kv in list(facts.items())[:5]),
+            "Mathaka thiyagath dewal: %s" % ", ".join(
+                "%s=%s" % kv for kv in list(facts.items())[:5]),
+            "Remembered: %s" % ", ".join(
+                "%s=%s" % kv for kv in list(facts.items())[:5])))
+    lines.append(pick(
+        "සම්පූර්ණයෙන්ම බලන්න 'history බලන්න' කියන්න. කලින් එක "
+        "ඉදිරියට කරන්න 'kalin karapu eka nawatha patanganna' "
+        "කියන්න.",
+        "Sampurnayenma balanna 'history balanna' kiyanna. Kalin "
+        "eka idiriyata karanna 'kalin karapu eka nawatha "
+        "patanganna' kiyanna.",
+        "Say 'history' for the full conversation, or 'kalin "
+        "karapu eka nawatha patanganna' to continue the last "
+        "thing."))
+    return "\n".join(lines)
 
 
 def _history_view_reply(lang):
@@ -456,6 +534,8 @@ def _last_substantive_turn():
         if _is_resume_request(lower):
             continue
         if re.match(r"proposal\s+#?\d+", lower):
+            continue
+        if _is_recall_request(lower):
             continue
         if any(p in lower for p in (
                 "kalin katha kale", "history balanna",
@@ -686,13 +766,8 @@ def handle(command):
     # patanganna" continues the last topic from permanent history.
     if _is_resume_request(lower):
         return _resume_reply(lang)
-    if any(p in lower for p in (
-            "kalin katha kale", "kalin katha karapu",
-            "api katha kale", "api katha karapu",
-            "anthimata katha kale", "last conversation",
-            "what did we talk", "what were we talking",
-            "කලින් කතා කළේ", "කලින් කතා කරපු",
-            "අපි කතා කළේ", "අන්තිමට කතා කළේ")):
+    if _is_recall_request(lower) or "last conversation" in lower \
+            or "what were we talking" in lower:
         return _history_recall_reply(lang)
 
     # --- self-update proposals: JARVIS proposes, Dulanjan approves ---

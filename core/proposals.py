@@ -95,6 +95,23 @@ def _validate_path(path):
     return path
 
 
+def _strip_code_fence(content):
+    """Remove a markdown fence wrapping a whole file's content.
+
+    The brain often returns file content as ```python ... ```
+    even when told not to; the fence line then fails the Python
+    syntax check at line 1 (live bug 2026-12-26, core/wifi.py).
+    Only a fence wrapping the ENTIRE content is stripped, so a
+    file that legitimately contains fences inside is untouched.
+    """
+    text = content.strip("\n")
+    lines = text.split("\n")
+    if len(lines) >= 2 and lines[0].strip().startswith("```") \
+            and lines[-1].strip() == "```":
+        return "\n".join(lines[1:-1]) + "\n"
+    return content
+
+
 def validate_files(files):
     """Clean + check proposal files. Returns [{path, content}]."""
     if not isinstance(files, list) or not files:
@@ -109,6 +126,8 @@ def validate_files(files):
             raise ProposalError("Proposal file ekak kiyawanna bari una.")
         path = _validate_path(item.get("path"))
         content = item.get("content")
+        if isinstance(content, str):
+            content = _strip_code_fence(content)
         if not isinstance(content, str) or not content.strip():
             raise ProposalError("%s eke content eka na." % path)
         if path in seen:
@@ -426,15 +445,34 @@ def reject_proposal(proposal_id, lang=language.SINGLISH):
 
 # --- generating a proposal with the API brain -----------------------------
 
-_CONTEXT_FILES = (
-    "core/engine.py", "core/language.py", "core/model.py",
-    "core/commands.py", "web/index.html",
-)
-_CONTEXT_BUDGET = 60000
+# Proposal context, trimmed 2026-12-26 for reply delay: the old
+# 60k budget included web/index.html (35k) for every request and
+# actually SKIPPED core/commands.py (52k > remaining budget), so
+# the brain wired features blind. Now: engine + a commands excerpt
+# (routing tail, where new commands hook in) always; web/language/
+# brain only when the request is about those. Prefer a NEW small
+# module + tiny wiring over replacing a huge file.
+_CONTEXT_BUDGET = 24000
+_WEB_WORDS = ("photo", "image", "web", "page", "button", "ui",
+              "screen", "lock", "voice", "mic", "camera", "face",
+              "upload", "display", "penwanna")
+_BRAIN_WORDS = ("chat", "katha", "reply", "uththara", "brain",
+                "language", "sinhala", "singlish")
 
 
-def _codebase_context():
-    """File tree + key file contents so the brain edits real code."""
+def _commands_excerpt(content):
+    """Routing-relevant slice of commands.py (imports + handle tail)."""
+    head = content[:1200]
+    marker = "    # --- feature/tool request"
+    idx = content.find(marker)
+    tail = content[idx:] if idx >= 0 else content[-6000:]
+    return (head + "\n# ... [middle commands omitted for speed; "
+            "do NOT replace this whole file, add a new module and "
+            "wire it in the routing section below] ...\n" + tail)
+
+
+def _codebase_context(request=""):
+    """File tree + only the code relevant to this request."""
     tree = []
     for folder in ("core", "core/models", "web", "tests"):
         base = _ROOT / folder
@@ -443,18 +481,34 @@ def _codebase_context():
                 if path.is_file() and path.suffix in _ALLOWED_EXTS:
                     tree.append("%s/%s" % (folder, path.name))
     parts = ["Files in the repo:\n" + "\n".join(tree + ["README.md"])]
+    lowered = (request or "").lower()
+    wanted = ["core/engine.py"]
+    if any(w in lowered for w in _WEB_WORDS):
+        wanted.append("web/index.html")
+    if any(w in lowered for w in _BRAIN_WORDS):
+        wanted += ["core/language.py", "core/brain.py"]
     budget = _CONTEXT_BUDGET
-    for rel in _CONTEXT_FILES:
-        path = _ROOT / rel
+    for rel in wanted:
         try:
-            content = path.read_text(encoding="utf-8")
+            content = (_ROOT / rel).read_text(encoding="utf-8")
         except OSError:
             continue
+        if rel == "web/index.html" and len(content) > 14000:
+            content = content[:14000] + "\n<!-- truncated -->"
         if len(content) > budget:
             continue
         budget -= len(content)
         parts.append("=== %s (current content) ===\n%s"
                      % (rel, content))
+    try:
+        commands = (_ROOT / "core/commands.py").read_text(
+            encoding="utf-8")
+        excerpt = _commands_excerpt(commands)
+        if len(excerpt) <= budget:
+            parts.append("=== core/commands.py (excerpt) ===\n%s"
+                         % excerpt)
+    except OSError:
+        pass
     return "\n\n".join(parts)
 
 
@@ -487,28 +541,79 @@ def _generation_messages(request, lang):
         "tests/test_jarvis.py only if you can include that whole "
         "file correctly, otherwise skip tests.")
     user = ("Dulanjan's request: %s\n\nCurrent codebase:\n%s"
-            % (request, _codebase_context()))
+            % (request, _codebase_context(request)))
     return [{"role": "system", "content": system},
             {"role": "user", "content": user}]
 
 
+def _remove_trailing_commas(text):
+    """Drop commas directly before } or ] (outside strings)."""
+    out, in_string, escaped = [], False, False
+    for i, char in enumerate(text):
+        if in_string:
+            out.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+            out.append(char)
+        elif char == ",":
+            rest = text[i + 1:].lstrip()
+            if rest[:1] in ("}", "]"):
+                continue  # trailing comma: skip it
+            out.append(char)
+        else:
+            out.append(char)
+    return "".join(out)
+
+
 def _parse_proposal_json(raw):
+    """Extract the proposal object from a brain reply, robustly.
+
+    Live replies arrive fenced (```json ... ```), wrapped in
+    prose ("Here is the proposal: {...} Hope this helps"), or
+    with trailing commas - all of which used to fail with
+    "kiyawanna bari una" (2026-12-26). Scan every "{" with the
+    JSON decoder (strict=False tolerates raw newlines inside
+    file-content strings) and take the first object that looks
+    like a proposal.
+    """
     text = (raw or "").strip()
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
+    if not text:
         raise ProposalError(
             "Brain eken proposal eka hariyata awe na. Ayeth "
             "ketiyen illala balanna.")
-    try:
-        data = json.loads(text[start:end + 1])
-    except ValueError:
-        raise ProposalError(
-            "Brain eken apu proposal eka kiyawanna bari una. "
-            "Ayeth try karanna.")
-    if not isinstance(data, dict):
-        raise ProposalError("Proposal eka hari format eke na.")
-    return data
+    decoder = json.JSONDecoder(strict=False)
+    candidates = [text, _remove_trailing_commas(text)]
+    # Fenced blocks first: the JSON is usually inside one.
+    for block in re.findall(r"```(?:json)?\s*\n?(.*?)```",
+                            text, re.DOTALL):
+        candidates.insert(0, block)
+        candidates.insert(1, _remove_trailing_commas(block))
+    fallback = None
+    for candidate in candidates:
+        for match in re.finditer(r"\{", candidate):
+            try:
+                data, _ = decoder.raw_decode(
+                    candidate[match.start():])
+            except ValueError:
+                continue
+            if not isinstance(data, dict):
+                continue
+            if "files" in data or "title" in data:
+                return data
+            if fallback is None:
+                fallback = data
+    if fallback is not None:
+        return fallback
+    raise ProposalError(
+        "Brain eken apu proposal eka kiyawanna bari una. "
+        "Ayeth try karanna.")
 
 
 def generate_proposal(request, lang=language.SINGLISH):
@@ -525,19 +630,52 @@ def generate_proposal(request, lang=language.SINGLISH):
             "e nisa mata code proposal hadanna ba.")
     adapter = model.get_model()
     from core.models.base import ModelUnavailable
-    try:
-        raw = adapter.generate_raw(
-            _generation_messages(request, lang),
-            max_tokens=8000, lang=lang)
-    except ModelUnavailable as exc:
-        raise ProposalError(str(exc))
-    except Exception:  # noqa: BLE001 - never crash on generation
-        raise ProposalError(
-            "Proposal eka hadaddi prashnayak una. Ayeth try karanna.")
-    data = _parse_proposal_json(raw)
-    return create_proposal(
-        data.get("title"), data.get("explanation"),
-        data.get("files"), risks=data.get("risks"), request=request)
+    messages = _generation_messages(request, lang)
+    # One automatic retry: a malformed reply (unparseable JSON,
+    # fenced code, Python syntax error) goes back to the brain
+    # with the exact error, instead of failing Dulanjan's
+    # request outright (live bugs 2026-12-26).
+    for attempt in (1, 2):
+        try:
+            raw = adapter.generate_raw(
+                messages, max_tokens=4000, lang=lang)
+        except ModelUnavailable as exc:
+            raise ProposalError(str(exc))
+        except Exception:  # noqa: BLE001 - never crash here
+            raise ProposalError(
+                "Proposal eka hadaddi prashnayak una. Ayeth "
+                "try karanna.")
+        try:
+            data = _parse_proposal_json(raw)
+            # Validate before storing so syntax/path/secret
+            # failures also get the retry.
+            validate_files(data.get("files"))
+        except ProposalError as exc:
+            if attempt == 2:
+                raise
+            messages = messages + [
+                {"role": "assistant",
+                 "content": (raw or "")[:12000]},
+                {"role": "user", "content":
+                 "That proposal FAILED validation with this "
+                 "exact error: %s\n"
+                 "Return the corrected COMPLETE proposal now. "
+                 "STRICT FORMAT: reply with ONLY one JSON "
+                 "object - no prose before or after, no markdown "
+                 "fences anywhere (not around the JSON and not "
+                 "inside file content; file content is raw code "
+                 "only), no trailing commas, all JSON strings "
+                 "properly escaped, and every .py file must be "
+                 "valid Python 3.8 syntax. Same schema: "
+                 '{"title": ..., "explanation": ..., '
+                 '"risks": ..., "files": [{"path": ..., '
+                 '"content": ...}]}' % exc},
+            ]
+            continue
+        return create_proposal(
+            data.get("title"), data.get("explanation"),
+            data.get("files"), risks=data.get("risks"),
+            request=request)
 
 
 def summary_text(proposal, lang=language.SINGLISH):

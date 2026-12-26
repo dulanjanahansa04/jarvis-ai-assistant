@@ -37,24 +37,29 @@ from core import memory
 from core.language import system_prompt
 from core.models.base import ModelAdapter, unavailable
 
-TIMEOUT_SECONDS = 20
-HISTORY_TURNS = 20       # recent turns sent for context
-_HISTORY_CHARS = 500     # per side, keeps free-tier token limits safe
-_MAX_FACTS = 20
-_MAX_LEARNED = 20
+TIMEOUT_SECONDS = 15
+# Trimmed 2026-12-26 (reply delay): 20 turns x 500 chars x2 sides
+# was ~20k chars of context on every chat reply. 10 recent turns
+# is plenty for continuity; older recall is answered locally
+# from permanent history (commands._history_recall_reply).
+HISTORY_TURNS = 10
+_HISTORY_CHARS = 300
+_MAX_FACTS = 10
+_MAX_LEARNED = 10
 
 
-def _memory_context():
+def _memory_context(data=None):
     """Short facts/taught-answers summary for the system prompt."""
     lines = []
-    facts = memory.all_facts()
+    data = data if data is not None else memory._load()
+    facts = data.get("facts", {})
     for key in sorted(facts)[:_MAX_FACTS]:
-        lines.append("- %s: %s" % (key, str(facts[key])[:200]))
-    learned = memory.all_learned()[-_MAX_LEARNED:]
+        lines.append("- %s: %s" % (key, str(facts[key])[:120]))
+    learned = data.get("learned", [])[-_MAX_LEARNED:]
     for item in learned:
         lines.append("- Taught: %s = %s"
-                     % (str(item.get("q", ""))[:200],
-                        str(item.get("a", ""))[:200]))
+                     % (str(item.get("q", ""))[:120],
+                        str(item.get("a", ""))[:120]))
     if not lines:
         return ""
     return ("\nWhat Dulanjan asked you to remember (use it, never "
@@ -63,9 +68,10 @@ def _memory_context():
 
 def build_messages(text, lang):
     """System prompt + memory summary + recent history + question."""
+    data = memory._load()  # one load for facts+learned+history
     messages = [{"role": "system",
-                 "content": system_prompt(lang) + _memory_context()}]
-    for turn in memory.all_history(limit=HISTORY_TURNS):
+                 "content": system_prompt(lang) + _memory_context(data)}]
+    for turn in data.get("history", [])[-HISTORY_TURNS:]:
         user = str(turn.get("user", ""))[:_HISTORY_CHARS].strip()
         reply = str(turn.get("jarvis", ""))[:_HISTORY_CHARS].strip()
         if user:
@@ -109,11 +115,13 @@ class ApiModel(ModelAdapter):
                 % (self._model_name(), self._base()))
 
     def generate(self, text, lang):
+        # Chat: brief replies, minimal thinking = fastest.
         return self.generate_raw(build_messages(text, lang),
-                                 max_tokens=800, lang=lang)
+                                 max_tokens=500, lang=lang,
+                                 reasoning="minimal")
 
     def generate_raw(self, messages, max_tokens=800,
-                     lang="singlish"):
+                     lang="singlish", reasoning="low"):
         """One completion for caller-built messages (proposals).
 
         Same key/error handling as chat; raises ModelUnavailable
@@ -138,10 +146,17 @@ class ApiModel(ModelAdapter):
             "max_tokens": max_tokens,
             "temperature": 0.7,
         }
-        if self._model_name().startswith("openai/gpt-oss"):
-            # Reasoning models: keep thinking short so replies are
-            # fast and free-tier tokens are not burned on thinking.
+        model_name = self._model_name()
+        if model_name.startswith("openai/gpt-oss"):
             payload["reasoning_effort"] = "low"
+        elif "gemini" in model_name or \
+                "generativelanguage" in self._base():
+            # Gemini via OpenAI-compat maps reasoning_effort to
+            # thinking level; flash-lite supports "minimal"
+            # (near-zero thinking). Chat uses minimal, code
+            # proposals keep "low" for quality. Never combine
+            # with thinking_config (validation error).
+            payload["reasoning_effort"] = reasoning
         request = urllib.request.Request(
             self._base() + "/chat/completions",
             data=json.dumps(payload).encode("utf-8"),

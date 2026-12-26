@@ -23,7 +23,7 @@ import urllib.request
 
 from core import language
 
-_TIMEOUT = 5.0
+_TIMEOUT = 3.0  # was 5s x up to 3 sources = long stalls
 _USER_AGENT = "JARVIS-Assistant/1.0 (personal assistant; contact: local)"
 _MAX_ANSWER = 500
 

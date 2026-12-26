@@ -48,7 +48,7 @@ _SINGLISH_WORDS = {
     # History commands: "history makanna", "api kalin katha kale..."
     "makanna", "makuwa", "kalin", "katha", "kale", "monada",
     "patanganna", "patan", "nawatha", "apahu", "kathakarapu",
-    "karapu",
+    "karapu", "kare", "mathakada", "anthimata",
 }
 
 
@@ -108,6 +108,12 @@ def system_prompt(lang):
         "topic specifically and continue it. Never ask what to "
         "do, never act as if you forgot, and never suggest an "
         "unrelated new topic instead of resuming. "
+        "RECALL: Questions like 'kalin monada kare?' (what did "
+        "we do before) are answered by JARVIS itself from "
+        "permanent history, proposals and facts - if one reaches "
+        "you, answer from the provided history immediately, "
+        "naming the actual previous topics with dates; never "
+        "say you do not remember. Keep replies short for speed. "
     )
     if lang == SINHALA:
         return base + (

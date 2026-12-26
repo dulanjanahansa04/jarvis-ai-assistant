@@ -742,7 +742,7 @@ class TestApiBrainAndHistory(unittest.TestCase):
             captured["url"],
             "https://api.groq.com/openai/v1/chat/completions")
         self.assertEqual(captured["auth"], "Bearer test-key-not-real")
-        self.assertEqual(captured["timeout"], 20)
+        self.assertEqual(captured["timeout"], 15)
         payload = captured["payload"]
         self.assertEqual(payload["model"], "openai/gpt-oss-120b")
         messages = payload["messages"]
@@ -1059,7 +1059,7 @@ class TestSelfUpdateProposals(unittest.TestCase):
         system = captured["payload"]["messages"][0]["content"]
         self.assertIn("ONLY one JSON object", system)
         self.assertIn("NEVER core/proposals.py", system)
-        self.assertEqual(captured["payload"]["max_tokens"], 8000)
+        self.assertEqual(captured["payload"]["max_tokens"], 4000)
 
     def test_wifi_tool_phrase_creates_real_proposal_2(self):
         # Screenshot 2026-12-26: "Ow wifi tool eka hadanna" was not
@@ -1089,6 +1089,90 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertIn("approve kala", reply)
         self.assertEqual(proposals.get_proposal(2)["status"],
                          "approved_awaiting_token")
+
+    def _brain_replies(self, replies):
+        """Mock the API brain returning `replies` in order."""
+        os.environ["JARVIS_MODEL"] = "api"
+        os.environ["JARVIS_API_KEY"] = "test-key-not-real"
+        model._cache.clear()
+        payloads = []
+        queue = list(replies)
+
+        def fake_urlopen(request, timeout=None):
+            payloads.append(json.loads(
+                request.data.decode("utf-8")))
+            return _FakeApiResponse(
+                {"choices": [{"message":
+                              {"content": queue.pop(0)}}]})
+
+        patcher = mock.patch(
+            "core.models.api.urllib.request.urlopen",
+            side_effect=fake_urlopen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return payloads
+
+    @staticmethod
+    def _wifi_json(content='"""Wi-Fi."""\n'):
+        return json.dumps({
+            "title": "Wi-Fi tool eka",
+            "explanation": "Wi-Fi balanna puluwan.",
+            "risks": "Cloud limit.",
+            "files": [{"path": "core/wifi.py",
+                       "content": content}],
+        })
+
+    def test_proposal_fenced_json_reply(self):
+        # Live bug 2026-12-26: fenced reply -> "kiyawanna bari".
+        self._brain_replies(
+            ["```json\n" + self._wifi_json() + "\n```"])
+        reply = handle("wifi tool eka hadanna")
+        self.assertIn("Proposal #1 haduwa", reply)
+        self.assertEqual(proposals.get_proposal(1)["status"],
+                         "pending")
+
+    def test_proposal_prose_wrapped_json_trailing_commas(self):
+        body = ('Here is the proposal you asked for:\n'
+                '{"title": "Wi-Fi tool eka", '
+                '"explanation": "Wi-Fi balanna puluwan.", '
+                '"risks": "Cloud limit.", '
+                '"files": [{"path": "core/wifi.py", '
+                '"content": "\\"\\"\\"Wi-Fi.\\"\\"\\"\\n",},],}'
+                '\nHope this helps, Dulanjan!')
+        self._brain_replies([body])
+        reply = handle("wifi tool eka hadanna")
+        self.assertIn("Proposal #1 haduwa", reply)
+        self.assertEqual(
+            proposals.get_proposal(1)["files"][0]["path"],
+            "core/wifi.py")
+
+    def test_proposal_fenced_python_content_stripped(self):
+        # Live bug 2026-12-26 retry: content arrived as
+        # ```python ... ``` -> "syntax waradi (line 1)".
+        fenced = '```python\n"""Wi-Fi."""\n\n\ndef scan():\n' \
+                 '    return []\n```'
+        self._brain_replies([self._wifi_json(fenced)])
+        reply = handle("wifi tool eka hadanna")
+        self.assertIn("Proposal #1 haduwa", reply)
+        stored = proposals.get_proposal(1)["files"][0]["content"]
+        self.assertNotIn("```", stored)
+        compile(stored, "core/wifi.py", "exec")
+
+    def test_proposal_bad_first_reply_retried_once(self):
+        payloads = self._brain_replies([
+            self._wifi_json("def broken(:\n"),  # syntax error
+            self._wifi_json(),                   # corrected
+        ])
+        reply = handle("wifi tool eka hadanna")
+        self.assertIn("Proposal #1 haduwa", reply)
+        self.assertEqual(len(payloads), 2)
+        retry = payloads[1]["messages"][-1]["content"]
+        # Exact error + strict format reminder sent back.
+        self.assertIn("core/wifi.py eke Python syntax waradi "
+                      "(line 1)", retry)
+        self.assertIn("ONLY one JSON object", retry)
+        self.assertIn("no markdown fences anywhere", retry)
+        self.assertEqual(len(proposals.all_proposals()), 1)
 
     def test_legacy_offset_ids_approvable_by_shown_number(self):
         self._make("Ekak")
@@ -1251,6 +1335,109 @@ class TestHistoryResume(unittest.TestCase):
         self.assertIn("HISTORY RULE", prompt)
         self.assertIn("kalin karapu eka nawatha patanganna", prompt)
         self.assertIn("Never ask what to do", prompt)
+
+
+class TestFastRecallAndDelay(unittest.TestCase):
+    """2026-12-26: reply delay + 'kalin monada kare' recall."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="jarvis-fast-test-")
+        env = mock.patch.dict(os.environ, {
+            "JARVIS_DATA_DIR": self.tmp, "JARVIS_SEARCH": "off"})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("DATABASE_URL", None)
+        model._cache.clear()
+
+    def tearDown(self):
+        for key in ("JARVIS_MODEL", "JARVIS_API_KEY",
+                    "JARVIS_API_BASE", "JARVIS_API_MODEL"):
+            os.environ.pop(key, None)
+        model._cache.clear()
+
+    def test_recall_exact_phrases_instant_no_api(self):
+        memory.add_history("wifi tool eka hadanna",
+                           "Proposal eka haduwa.")
+        memory.add_history("mata gym plan ekak hadanna", "Hari.")
+        memory.remember("nama", "Dulanjan")
+        proposals.create_proposal(
+            "Wi-Fi tool", "wifi devices pennanawa",
+            [{"path": "core/wifi.py", "content": "x = 1\n"}],
+            request="wifi tool eka hadanna")
+        # Even with the API brain on, recall must not call it.
+        os.environ.update({
+            "JARVIS_MODEL": "api", "JARVIS_API_KEY": "fake-key",
+            "JARVIS_API_BASE":
+                "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "JARVIS_API_MODEL": "gemini-3.5-flash-lite"})
+        model._cache.clear()
+        with mock.patch("core.models.api.urllib.request.urlopen") as net:
+            for phrase in ("kalin monada kare?",
+                           "kalin monada katha kare?",
+                           "mathakada kalin monada kare?",
+                           "anthimata monada kare?",
+                           "කලින් මොනවද කළේ?"):
+                reply = handle(phrase)
+                self.assertIn("wifi tool eka hadanna", reply, phrase)
+                self.assertIn("gym plan", reply, phrase)
+        net.assert_not_called()
+        reply = handle("kalin monada kare?")
+        self.assertIn("mathakai", reply)
+        self.assertIn("Wi-Fi tool", reply)      # proposals included
+        self.assertIn("pending", reply)
+        self.assertIn("nama=Dulanjan", reply)   # facts included
+        self.assertRegex(reply, r"\d{4}-\d{2}-\d{2}")  # dates
+
+    def test_gemini_chat_minimal_thinking_trimmed_context(self):
+        for i in range(15):
+            memory.add_history("prashnaya %d " % i + "x" * 400,
+                               "uththare %d " % i + "y" * 400)
+        os.environ.update({
+            "JARVIS_MODEL": "api", "JARVIS_API_KEY": "fake-key",
+            "JARVIS_API_BASE":
+                "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "JARVIS_API_MODEL": "gemini-3.5-flash-lite"})
+        model._cache.clear()
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["payload"] = json.loads(
+                request.data.decode("utf-8"))
+            return _FakeApiResponse({"choices": [{"message": {
+                "content": "Hari."}}]})
+
+        with mock.patch("core.models.api.urllib.request.urlopen",
+                        side_effect=fake_urlopen):
+            self.assertEqual(handle("mata idea ekak kiyanna"), "Hari.")
+        payload = captured["payload"]
+        self.assertEqual(payload["reasoning_effort"], "minimal")
+        self.assertEqual(payload["max_tokens"], 500)
+        # system + 10 turns x2 + question, each side <=300 chars
+        self.assertLessEqual(len(payload["messages"]), 22)
+        for message in payload["messages"][1:-1]:
+            self.assertLessEqual(len(message["content"]), 300)
+
+    def test_proposal_context_relevant_and_small(self):
+        wifi = proposals._codebase_context("wifi tool eka hadanna")
+        self.assertLess(len(wifi), 12000)  # was ~46k with index.html
+        self.assertNotIn("=== web/index.html", wifi)
+        self.assertIn("core/commands.py (excerpt)", wifi)
+        photo = proposals._codebase_context("photo tool ekak add karanna")
+        self.assertIn("=== web/index.html", photo)
+        self.assertLess(len(photo), 24000)
+
+    def test_memory_cache_avoids_repeat_db_loads(self):
+        os.environ["DATABASE_URL"] = "postgresql://u:p@host/db"
+        self.addCleanup(os.environ.pop, "DATABASE_URL", None)
+        memory._cache.update(key=None, data=None, at=0.0)
+        with mock.patch.object(
+                memory, "_db_load",
+                return_value=memory._empty()) as load:
+            for _ in range(5):
+                memory.all_facts()
+                memory.all_history()
+            self.assertEqual(load.call_count, 1)
+        memory._cache.update(key=None, data=None, at=0.0)
 
 
 if __name__ == "__main__":

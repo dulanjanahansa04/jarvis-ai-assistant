@@ -27,8 +27,10 @@ Set JARVIS_DATA_DIR to store it somewhere else (e.g. a persistent
 cloud disk).
 """
 
+import copy
 import json
 import os
+import time
 import re
 import sys
 from datetime import datetime
@@ -186,7 +188,34 @@ def backend_name():
     return "database (permanent)" if database_url() else "local file"
 
 
+# In-process cache: every _load() used to open a fresh Postgres
+# connection (TLS handshake to Neon) and a single chat turn loads
+# memory many times (learned check, facts, history, save...).
+# That was a big part of the reply delay Dulanjan saw 2026-12-26.
+# Single-instance app, so caching the document for a few seconds
+# is safe; _save() refreshes it immediately.
+_CACHE_TTL = 15.0
+_cache = {"key": None, "at": 0.0, "data": None}
+
+
+def _cache_key():
+    return (str(data_dir()), database_url())
+
+
 def _load():
+    if not database_url():
+        return _load_uncached()  # local file is already fast
+    key = _cache_key()
+    if _cache["key"] == key and _cache["data"] is not None and \
+            time.monotonic() - _cache["at"] < _CACHE_TTL:
+        return copy.deepcopy(_cache["data"])
+    data = _load_uncached()
+    _cache.update(key=key, at=time.monotonic(),
+                  data=copy.deepcopy(data))
+    return data
+
+
+def _load_uncached():
     if database_url():
         try:
             data = _db_load()
@@ -208,6 +237,8 @@ def _load():
 
 
 def _save(data):
+    _cache.update(key=_cache_key(), at=time.monotonic(),
+                  data=copy.deepcopy(data))
     if database_url():
         try:
             _db_save(data)
