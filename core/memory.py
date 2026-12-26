@@ -303,20 +303,166 @@ def _save(data):
 
 
 # --- facts ---------------------------------------------------------------
+#
+# The same fact can arrive under many labels: Dulanjan's words
+# ("mage kamathima kama"), the API brain's remember_fact tool
+# ("favorite food", "mage kamathima kama", "kamathima_kama"...),
+# or an old parse bug (kamathima="kama pizza"). Live 2026-12-26:
+# "mathaka thiyanna mage kamathima kama kottu" was saved by the
+# brain tool under a non-canonical key, so the local recall
+# "mage kamathima kama mokakda" said "danne na". Canonicalise on
+# save, and recover legacy alias keys on recall/forget.
+
+_FACT_ALIASES = {
+    "kamathima kema": "kamathima kama",
+    "kamathima food": "kamathima kama",
+    "favorite food": "kamathima kama",
+    "favourite food": "kamathima kama",
+    "favorite kama": "kamathima kama",
+    "favourite kama": "kamathima kama",
+    "favorite kema": "kamathima kama",
+    "favourite kema": "kamathima kama",
+    "kamathima pata": "kamathima paata",
+    "favorite color": "kamathima paata",
+    "favorite colour": "kamathima paata",
+    "favourite color": "kamathima paata",
+    "favourite colour": "kamathima paata",
+}
+
+# Canonical facts whose legacy keys are recovered by scanning.
+# (excluded tokens, candidate tokens besides the canonical words)
+_LEGACY_FACTS = {
+    "kamathima kama": (
+        {"paata", "pata", "color", "colour", "bima", "drink",
+         "welawa", "time"},
+        {"kamathima", "kama", "kema", "food"},
+    ),
+    "kamathima paata": (
+        {"kama", "kema", "food", "bima", "drink"},
+        {"kamathima", "paata", "pata", "color", "colour"},
+    ),
+}
+
+
+def _norm_fact_key(key):
+    norm = re.sub(r"[_\-]+", " ", (key or "").strip().lower())
+    norm = re.sub(r"[^\w\s\u0d80-\u0dff]", " ", norm)
+    norm = re.sub(r"\s+", " ", norm).strip()
+    # "mage/oyage/my/your/Dulanjan's kamathima kama eka" is the
+    # same fact as "kamathima kama".
+    norm = re.sub(
+        r"^(?:mage|oyage|my|your|dulanjan|dulanjans)\s+", "",
+        norm)
+    norm = re.sub(r"\s+(?:eka|එක)$", "", norm).strip()
+    return norm
+
+
+def _canonical_fact_key(key):
+    norm = _norm_fact_key(key)
+    return _FACT_ALIASES.get(norm, norm)
+
+
+# Public name for the brain tools (report the key actually saved).
+canonical_fact_key = _canonical_fact_key
+
+
+def _is_legacy_fact_key(canonical, fact_key):
+    """True if a stored key is an old/alias form of `canonical`."""
+    if canonical not in _LEGACY_FACTS:
+        return False
+    norm = _norm_fact_key(fact_key)
+    if _FACT_ALIASES.get(norm, norm) == canonical:
+        return True
+    excluded, wanted = _LEGACY_FACTS[canonical]
+    tokens = set(norm.split())
+    if tokens & excluded:
+        return False
+    # Any key mentioning kamathima/kama (or paata) - e.g.
+    # "kamathima", "kama", "dulanjan kamathima kama",
+    # "kamathima kama eka", "favorite food".
+    return bool(tokens & wanted)
+
+
+def _clean_fact_value(canonical, value):
+    """Strip label words a brain tool may repeat in the value.
+
+    "oyage kamathima kama kottu" / "kama kottu" -> "kottu".
+    """
+    cleaned = (value or "").strip()
+    if canonical in _LEGACY_FACTS:
+        cleaned = re.sub(
+            r"^(?:mage\s+|oyage\s+|my\s+|your\s+)?"
+            r"(?:kamathima\s+(?:kama|kema|paata|pata)|"
+            r"favorite\s+(?:food|color|colour)|"
+            r"favourite\s+(?:food|color|colour)|"
+            r"kama|kema|paata|pata|food)"
+            r"(?:\s+eka)?(?:\s*(?:is|:|=))?\s+",
+            "", cleaned, flags=re.IGNORECASE).strip()
+    return cleaned or (value or "").strip()
+
+
+def _legacy_value_matches(canonical, value):
+    """Disambiguate a bare "kamathima" key by its value label.
+
+    kamathima="paata nil" is the colour fact, not food;
+    kamathima="kama kottu" is food, not colour.
+    """
+    if canonical not in _LEGACY_FACTS:
+        return True
+    excluded, _ = _LEGACY_FACTS[canonical]
+    first = _norm_fact_key(value).split(" ", 1)[0]
+    return first not in excluded
+
 
 def remember(key, value):
     data = _load()
-    data["facts"][key.strip().lower()] = value.strip()
+    canonical = _canonical_fact_key(key)
+    if not canonical:
+        canonical = key.strip().lower()
+    # Drop legacy alias keys for this fact so a correction can
+    # never be shadowed by the old corrupted entry.
+    for fact_key in list(data["facts"]):
+        if fact_key != canonical and _is_legacy_fact_key(
+                canonical, fact_key) and _legacy_value_matches(
+                canonical, data["facts"][fact_key]):
+            del data["facts"][fact_key]
+    data["facts"][canonical] = _clean_fact_value(canonical, value)
     _save(data)
 
 
 def recall(key):
-    return _load()["facts"].get(key.strip().lower())
+    facts = _load()["facts"]
+    canonical = _canonical_fact_key(key)
+    if canonical in facts:
+        return _clean_fact_value(canonical, facts[canonical])
+    # Legacy stored forms: scan newest-last so the most recent
+    # alias entry wins over an older corrupted one.
+    if canonical in _LEGACY_FACTS:
+        for fact_key in reversed(list(facts)):
+            if _is_legacy_fact_key(canonical, fact_key) \
+                    and _legacy_value_matches(
+                        canonical, facts[fact_key]):
+                return _clean_fact_value(
+                    canonical, facts[fact_key])
+    # Generic normalised match ("gym_time", "mage gym time").
+    for fact_key, value in facts.items():
+        if _norm_fact_key(fact_key) == canonical:
+            return value
+    return None
 
 
 def forget(key):
     data = _load()
-    existed = data["facts"].pop(key.strip().lower(), None) is not None
+    canonical = _canonical_fact_key(key)
+    existed = False
+    for fact_key in list(data["facts"]):
+        if fact_key == canonical \
+                or _norm_fact_key(fact_key) == canonical \
+                or (_is_legacy_fact_key(canonical, fact_key)
+                    and _legacy_value_matches(
+                        canonical, data["facts"][fact_key])):
+            del data["facts"][fact_key]
+            existed = True
     if existed:
         _save(data)
     return existed

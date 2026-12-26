@@ -33,7 +33,7 @@ for _key in ("JARVIS_MODEL", "JARVIS_API_KEY", "JARVIS_TOKEN",
     os.environ.pop(_key, None)
 
 from core import (actions, brain, clock, commands, documents,
-                  kali, memory,  # noqa: E402
+                  kali, memory, tools,  # noqa: E402
                   model, proposals, search, weather)
 from core.engine import respond  # noqa: E402
 
@@ -770,6 +770,76 @@ class TestInterfaceBugRound2(_ScenarioBase):
         self.assertEqual(memory.all_facts().get("kamathima kama"),
                          "burger")
         self.assertNotIn("kamathima", memory.all_facts())
+
+    def _seed_raw_facts(self, facts):
+        # Seed exactly as an old/brain-tool save left it in the
+        # permanent memory document (bypassing canonicalisation).
+        data = memory._load()
+        data["facts"] = dict(facts)
+        memory._save(data)
+
+    def test_kamathima_kama_legacy_brain_tool_keys(self):
+        # Live: "mathaka thiyanna mage kamathima kama kottu"
+        # went to the brain tool, which may store any of these
+        # key/value forms; local recall must recover all.
+        legacy = [
+            ("mage kamathima kama", "kottu"),
+            ("oyage kamathima kama eka", "kottu"),
+            ("favorite food", "kottu"),
+            ("favorite_food", "kottu"),
+            ("kamathima kema", "kottu"),
+            ("kamathima", "kottu"),
+            ("kamathima", "kama kottu"),
+            ("kama", "kottu"),
+            ("food", "kottu"),
+            ("dulanjan kamathima kama",
+             "oyage kamathima kama kottu"),
+        ]
+        for key, value in legacy:
+            with self.subTest(key=key, value=value):
+                self._seed_raw_facts({key: value})
+                reply = respond("mage kamathima kama mokakda")
+                self.assertIn("kottu", reply.lower())
+                self.assertNotIn("danne na", reply.lower())
+
+    def test_kamathima_kama_brain_tool_save_canonical(self):
+        for key in ("favorite food", "mage kamathima kama",
+                    "kamathima_kama", "oyage kamathima kema eka"):
+            with self.subTest(key=key):
+                self._seed_raw_facts({})
+                result = tools._remember_fact(
+                    {"key": key, "value": "kottu"}, "singlish")
+                self.assertEqual(result["key"], "kamathima kama")
+                self.assertEqual(
+                    memory.all_facts(),
+                    {"kamathima kama": "kottu"})
+                self.assertIn(
+                    "kottu",
+                    respond("mage kamathima kama mokakda").lower())
+
+    def test_kamathima_kama_reversed_remember_and_correction(self):
+        self._seed_raw_facts({"favorite food": "pizza"})
+        self.run_conversation([
+            ("mathaka thiyanna mage kamathima kama kottu",
+             ["kamathima kama", "kottu"], []),
+            ("mage kamathima kama mokakda", ["kottu"],
+             ["pizza", "danne na"]),
+        ])
+        # Legacy alias key is gone, only the canonical fact.
+        self.assertEqual(memory.all_facts(),
+                         {"kamathima kama": "kottu"})
+
+    def test_kamathima_paata_not_hijacked_by_kama(self):
+        self._seed_raw_facts({
+            "favorite food": "kottu",
+            "kamathima paata": "nil paata",
+        })
+        self.run_conversation([
+            ("mage kamathima kama mokakda", ["kottu"],
+             ["nil"]),
+            ("mage kamathima paata mokakda", ["nil paata"],
+             ["kottu"]),
+        ])
 
     def test_api_removed_memory_stays(self):
         self.run_conversation([

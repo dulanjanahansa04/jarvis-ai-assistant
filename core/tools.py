@@ -288,7 +288,9 @@ def _remember_fact(args, lang):
     if not key or not value:
         return {"error": "key and value are both needed"}
     memory.remember(key, value)
-    return {"saved": True, "key": key.lower(), "value": value}
+    canonical = memory.canonical_fact_key(key)
+    return {"saved": True, "key": canonical,
+            "value": memory.recall(canonical) or value}
 
 
 def _recall_facts(args, lang):

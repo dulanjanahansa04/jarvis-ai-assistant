@@ -1802,6 +1802,20 @@ def handle(command):
     # --- remember / recall (English, Singlish, Sinhala) ---
     match = re.match(r"remember (?:my )?(.+?) is (.+)", text, re.IGNORECASE)
     if not match:
+        # Reversed order (live 2026-12-26): "mathaka thiyanna
+        # mage kamathima kama kottu" - this used to fall through
+        # to the API brain tool, which stored a non-canonical
+        # key local recall could not find.
+        match = re.match(
+            r"(?:meka\s+)?mathaka thiya(?:nna|ganna)[:\s]+mage "
+            r"(kamathima (?:kama|kema|paata|bima)|gym time|"
+            r"phone number|upan dinaya|wada karana thana) (.+)$",
+            text, re.IGNORECASE)
+    if not match:
+        match = re.match(
+            r"(?:meka\s+)?mathaka thiya(?:nna|ganna)[:\s]+mage "
+            r"(.+?) eka (.+)$", text, re.IGNORECASE)
+    if not match:
         # "mage gym time eka heta 6ta mathaka thiyanna": the key
         # ends at "eka", the value is what follows it.
         match = re.match(r"mage (.+?) eka (.+?) mathaka thiyanna$",
