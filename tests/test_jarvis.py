@@ -950,6 +950,24 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertIn("proposalsBox.innerHTML = ''", html)
         self.assertNotIn("shownProposals", html)
 
+    def test_token_entry_is_in_page_modal_not_js_dialog(self):
+        # Browsers auto-cancel the JS dialog and phone takeover
+        # was hard for Dulanjan; token entry is a paste-friendly
+        # in-page password modal that retries the pending command.
+        html = pathlib.Path("web/index.html").read_text(
+            encoding="utf-8")
+        self.assertNotIn("prompt(", html)
+        self.assertIn('id="tokenModal"', html)
+        self.assertIn('type="password" id="tokenInput"', html)
+        self.assertIn('id="tokenOk"', html)
+        self.assertIn('id="tokenCancel"', html)
+        self.assertIn("Oyage JARVIS token eka danna", html)
+        self.assertIn("function askToken()", html)
+        # Same storage key as before, pending command retried.
+        self.assertIn("sessionStorage.setItem('jarvis_token', token)",
+                      html)
+        self.assertGreaterEqual(html.count("await askToken()"), 4)
+
     def test_approve_with_token_commits_to_github(self):
         self._make()
         handle("proposal 1 allow karanna")  # awaiting token first
