@@ -498,6 +498,78 @@ class TestServer(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("The time is", data["reply"])
 
+    def _post_audio(self, body, token=None):
+        headers = {"Content-Type": "audio/mp4"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        request = urllib.request.Request(
+            "http://127.0.0.1:%d/api/transcribe" % self.port,
+            data=body, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.loads(
+                    response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read().decode("utf-8"))
+
+    def test_transcribe_requires_token(self):
+        status, _ = self._post_audio(b"fake-audio")
+        self.assertEqual(status, 401)
+        status, _ = self._post_audio(b"fake-audio", token="wrong")
+        self.assertEqual(status, 401)
+
+    def test_transcribe_empty_and_too_large(self):
+        status, data = self._post_audio(b"", token="test-token-123")
+        self.assertEqual(status, 400)
+        self.assertIn("Audio", data["error"])
+        # Declare an oversize body without sending it all: the server
+        # rejects on Content-Length alone (sending 2 MB would race the
+        # 413 response and break the pipe).
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port,
+                                          timeout=5)
+        conn.putrequest("POST", "/api/transcribe")
+        conn.putheader("Content-Type", "audio/mp4")
+        conn.putheader("Authorization", "Bearer test-token-123")
+        conn.putheader("Content-Length",
+                       str(self.module._MAX_AUDIO + 1))
+        conn.endheaders(b"x")
+        response = conn.getresponse()
+        data = json.loads(response.read().decode("utf-8"))
+        conn.close()
+        self.assertEqual(response.status, 413)
+        self.assertIn("lokui", data["error"])
+
+    def test_transcribe_unavailable_is_graceful_singlish(self):
+        with mock.patch.object(
+                self.module, "transcribe_bytes",
+                side_effect=stt.SpeechUnavailable(
+                    "Server eke speech engine eka install wela na.")):
+            status, data = self._post_audio(
+                b"fake-audio", token="test-token-123")
+        self.assertEqual(status, 503)
+        self.assertIn("speech engine", data["error"])
+
+    def test_transcribe_success_returns_text(self):
+        with mock.patch.object(
+                self.module, "transcribe_bytes",
+                return_value=("welawa kiyada", "si")) as mocked:
+            status, data = self._post_audio(
+                b"fake-audio", token="test-token-123")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["text"], "welawa kiyada")
+        self.assertEqual(data["language"], "si")
+        mocked.assert_called_once_with(b"fake-audio")
+
+    def test_transcribe_bytes_without_engine_never_crashes(self):
+        # Simulate faster-whisper not installed: clear Singlish error.
+        with mock.patch.dict(sys.modules, {"faster_whisper": None}):
+            with self.assertRaises(stt.SpeechUnavailable) as ctx:
+                stt.transcribe_bytes(b"fake-audio")
+        self.assertIn("speech engine", str(ctx.exception))
+        with self.assertRaises(stt.SpeechUnavailable):
+            stt.transcribe_bytes(b"")
+
 
 if __name__ == "__main__":
     unittest.main()

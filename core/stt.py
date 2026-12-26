@@ -10,11 +10,80 @@ options are in requirements-voice.txt. On the phone web page, the
 browser's own microphone button works without any of this.
 """
 
+import io
 import os
+import threading
 
 
 class SpeechUnavailable(Exception):
     """Raised when no offline speech engine / microphone is available."""
+
+
+_MODEL = None
+_MODEL_LOCK = threading.Lock()
+
+
+def _load_model():
+    """Load (once) the faster-whisper model used for uploaded audio.
+
+    Default is the tiny model: the cloud free tier has little RAM/CPU,
+    and a short command does not need a big model. The model is
+    downloaded on first use into JARVIS_WHISPER_CACHE (the Docker
+    image pre-downloads it at build time, because the free-tier
+    filesystem is wiped on every restart).
+    """
+    global _MODEL
+    with _MODEL_LOCK:
+        if _MODEL is not None:
+            return _MODEL
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            raise SpeechUnavailable(
+                "Server eke speech engine eka install wela na. "
+                "Voice command wada na, eth type karanna puluwan."
+            ) from exc
+        model_name = os.environ.get("JARVIS_WHISPER_MODEL", "tiny")
+        cache = os.environ.get("JARVIS_WHISPER_CACHE") or None
+        try:
+            _MODEL = WhisperModel(
+                model_name, device="cpu", compute_type="int8",
+                download_root=cache, cpu_threads=1, num_workers=1,
+                local_files_only=bool(
+                    os.environ.get("JARVIS_WHISPER_LOCAL_ONLY")))
+        except Exception as exc:  # download / load failure: never crash
+            raise SpeechUnavailable(
+                "Speech model eka load karanna bari una. "
+                "Tikakin ayeth try karanna, nathnam type karanna."
+            ) from exc
+        return _MODEL
+
+
+def transcribe_bytes(data, language=None):
+    """Transcribe uploaded audio bytes (m4a/webm/wav from the phone).
+
+    Returns (text, detected_language). Raises SpeechUnavailable with
+    a Singlish message when the engine/model is unavailable or the
+    audio cannot be decoded. Audio is processed in memory only -
+    it is never written to disk or stored.
+    """
+    if not data:
+        raise SpeechUnavailable("Audio ekak ahuwe na. Ayeth katha karanna.")
+    model = _load_model()
+    lang = language or os.environ.get("JARVIS_WHISPER_LANGUAGE") or None
+    # One transcription at a time: free-tier RAM cannot hold two.
+    with _MODEL_LOCK:
+        try:
+            segments, info = model.transcribe(
+                io.BytesIO(data), language=lang, beam_size=1,
+                vad_filter=False)
+            text = " ".join(s.text for s in segments).strip()
+        except Exception as exc:
+            raise SpeechUnavailable(
+                "Katahada therum ganna bari una. Sadda adu thanaka, "
+                "phone eka langa thiyagena ayeth katha karanna."
+            ) from exc
+    return text, getattr(info, "language", None)
 
 
 def available_engine():

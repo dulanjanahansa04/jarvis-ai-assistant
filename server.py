@@ -25,8 +25,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from core.engine import respond
+from core.stt import SpeechUnavailable, transcribe_bytes
 
 _MAX_BODY = 64 * 1024  # a chat message is small; reject anything huge
+# A few seconds of phone audio (m4a/webm) is well under 200 KB.
+_MAX_AUDIO = 2 * 1024 * 1024
 
 
 def _token():
@@ -76,11 +79,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 - http.server naming
         path = self.path.split("?")[0]
-        if path not in {"/command", "/api/chat"}:
+        if path not in {"/command", "/api/chat", "/api/transcribe"}:
             self._send_json(404, {"error": "not found"})
             return
         if not self._authorized():
             self._send_json(401, {"error": "unauthorized - token one"})
+            return
+        if path == "/api/transcribe":
+            self._transcribe()
             return
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -94,6 +100,34 @@ class Handler(BaseHTTPRequestHandler):
                 400, {"error": 'send JSON like {"message": "welawa"}'})
             return
         self._send_json(200, {"reply": respond(message)})
+
+    def _transcribe(self):
+        """POST /api/transcribe - raw audio bytes in, {"text"} out.
+
+        The phone records the command (browser speech recognition is
+        unreliable on iPhone Safari) and uploads it here. Audio is
+        transcribed in memory and never stored.
+        """
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._send_json(400, {
+                "error": "Audio ekak ahuwe na. Ayeth katha karanna."})
+            return
+        if length > _MAX_AUDIO:
+            self._send_json(413, {
+                "error": "Audio eka wadiya lokui. Keti command ekak "
+                         "kiyanna."})
+            return
+        data = self.rfile.read(length)
+        try:
+            text, language = transcribe_bytes(data)
+        except SpeechUnavailable as exc:
+            self._send_json(503, {"error": str(exc)})
+            return
+        self._send_json(200, {"text": text, "language": language})
 
     def log_message(self, *args):  # keep the terminal quiet, no tracking
         pass

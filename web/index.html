@@ -59,7 +59,9 @@
   <p id="lockMsg"></p>
   <p class="note">Muhuna saha katahada data oyage phone browser ekema (localStorage)
     save wenawa. Cloud ekata ho server ekata yanne na, e nisa cloud restart unath
-    enroll karapu eka nathi wenne na. Meka experimental lock ekak: photo ekak ho
+    enroll karapu eka nathi wenne na. Command eka record karala oyage
+    server ekata yawala therum gannawa; audio eka save karanne na.
+    Meka experimental lock ekak: photo ekak ho
     katahada record ekak pennala rawattanna puluwan wenna ida thiyenawa.
     Main security eka token eka thama.</p>
 </div>
@@ -310,7 +312,7 @@ async function startVoiceCapture() {
   };
 }
 /* Capture one fixed-length voice sample; mic is fully released on return.
-   Voice check and SpeechRecognition must NEVER run at the same time:
+   Voice check and command recording must NEVER run at the same time:
    on iPhone Safari they fight over the mic and both hear nothing. */
 async function captureVoiceSample(ms) {
   const cap = await startVoiceCapture();
@@ -433,12 +435,14 @@ refreshLockStatus();
 
 /* --- Mic: voice commands only from the enrolled voice ---
    Sequential on purpose: (1) capture + verify voice, mic released,
-   (2) only then SpeechRecognition. Running both together breaks on
-   iPhone Safari (recognition hears nothing, features are garbage). */
+   (2) only then record the command. Running both together breaks on
+   iPhone Safari (recognition hears nothing, features are garbage).
+   The command is RECORDED (MediaRecorder) and transcribed on the
+   server: browser SpeechRecognition errors not-allowed on iPhone
+   Safari even with mic permission allowed, so it is only a fallback
+   for browsers without MediaRecorder. */
 document.getElementById('mic').addEventListener('click', async e => {
   const btn = e.currentTarget;
-  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Rec) { add('jarvis', 'Me browser eke voice wada na. Chrome try karanna, nathnam type karanna.'); return; }
   btn.disabled = true;
   try {
     const voiceTpl = loadTemplate(VOICE_KEY);
@@ -468,40 +472,129 @@ document.getElementById('mic').addEventListener('click', async e => {
       }
       add('jarvis', 'Aduragaththa ✅ (samana kama ' + pct +
                     '%). Dan pahala button eka obala oyage command eka kiyanna.');
-      /* iPhone Safari: SpeechRecognition started after the async voice
-         capture loses the tap's user-gesture context and errors
-         not-allowed. A fresh tap on this button starts it cleanly. */
-      showCommandButton(Rec);
+      /* A fresh tap starts the recording cleanly (iPhone Safari mic
+         permission works best inside a direct tap). */
+      showCommandButton();
       return;
     }
-    await listenCommand(Rec);
+    await recordCommand(null);
   } finally {
     btn.disabled = false;
   }
 });
 
-function showCommandButton(Rec) {
+function showCommandButton() {
   const div = document.createElement('div');
   div.className = 'msg jarvis';
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'commandBtn';
   btn.textContent = '🎤 Command eka kiyanna obanna';
-  btn.addEventListener('click', () => {
-    btn.disabled = true;
-    btn.textContent = '🎤 Ahanawa... command eka kiyanna';
-    listenCommand(Rec).then(ok => {
-      if (ok) {
-        btn.textContent = '✅ Command eka ahuwa';
-      } else {
-        btn.disabled = false;
-        btn.textContent = '🎤 Command eka kiyanna ayeth obanna';
-      }
-    });
-  });
+  btn.addEventListener('click', () => recordCommand(btn));
   div.appendChild(btn);
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
+}
+
+/* Record the command audio and let the server transcribe it.
+   Tap the button again to stop early; auto-stops after 5 seconds. */
+async function recordCommand(btn) {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!window.MediaRecorder || !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia) {
+    if (Rec) { await listenCommand(Rec); return; }
+    add('jarvis', 'Me browser eke voice record karanna ba. Safari/Chrome ' +
+                  'aluth version ekak try karanna, nathnam type karanna.');
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia(
+      { audio: true, video: false });
+  } catch (err) {
+    add('jarvis', mediaError(err, 'Mic'));
+    if (Rec) await listenCommand(Rec);
+    return;
+  }
+  const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm',
+                'audio/ogg;codecs=opus']
+    .find(m => MediaRecorder.isTypeSupported(m)) || '';
+  const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
+  const chunks = [];
+  recorder.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
+  const stopped = new Promise(r => { recorder.onstop = r; });
+  recorder.start();
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '⏺ Record karanawa... command eka kiyanna ' +
+                      '(iwara nam ayeth obanna)';
+    btn.onclick = () => { if (recorder.state === 'recording') recorder.stop(); };
+  } else {
+    add('jarvis', '⏺ Record karanawa... command eka kiyanna (thathpara 5i).');
+  }
+  const autoStop = setTimeout(() => {
+    if (recorder.state === 'recording') recorder.stop();
+  }, 5000);
+  await stopped;
+  clearTimeout(autoStop);
+  stream.getTracks().forEach(t => t.stop());
+  if (btn) { btn.disabled = true; btn.onclick = null; }
+  const blob = new Blob(chunks, { type: recorder.mimeType || mime || 'audio/mp4' });
+  if (!blob.size) {
+    add('jarvis', 'Katahada ahuwe na. Phone eka kata langa thiyagena ayeth katha karanna.');
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🎤 Command eka kiyanna ayeth obanna';
+      btn.onclick = () => recordCommand(btn);
+    }
+    return;
+  }
+  if (btn) btn.textContent = '⏳ Katahada therum gannawa, tikak inna...';
+  else add('jarvis', '⏳ Katahada therum gannawa, tikak inna...');
+  const ok = await transcribeAndSend(blob);
+  if (btn) {
+    if (ok) {
+      btn.textContent = '✅ Command eka ahuwa';
+    } else {
+      btn.disabled = false;
+      btn.textContent = '🎤 Command eka kiyanna ayeth obanna';
+      btn.onclick = () => recordCommand(btn);
+    }
+  }
+}
+
+async function transcribeAndSend(blob) {
+  const post = () => fetch('/api/transcribe', {
+    method: 'POST',
+    headers: { 'Content-Type': blob.type || 'audio/mp4',
+               ...(token ? { 'Authorization': 'Bearer ' + token } : {}) },
+    body: blob
+  });
+  let res;
+  try {
+    res = await post();
+    if (res.status === 401) {
+      token = prompt('Oyage JARVIS token eka danna:') || '';
+      sessionStorage.setItem('jarvis_token', token);
+      res = await post();
+    }
+  } catch (err) {
+    add('jarvis', 'Server ekata connect wenna bari una. Internet balala ayeth try karanna.');
+    return false;
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    add('jarvis', data.error || 'Katahada therum ganna bari una. Ayeth try karanna, nathnam type karanna.');
+    return false;
+  }
+  const heard = (data.text || '').trim();
+  if (!heard) {
+    add('jarvis', 'Katahada ahuwe na. Sadda adu thanaka, phone eka langa ' +
+                  'thiyagena ayeth katha karanna.');
+    return false;
+  }
+  send(heard);
+  return true;
 }
 
 function listenCommand(Rec, lang) {

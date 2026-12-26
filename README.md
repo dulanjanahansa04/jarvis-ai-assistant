@@ -111,6 +111,19 @@ python voice.py
   `JARVIS_ESPEAK_PATH=C:\Program Files\eSpeak\command_line\espeak.exe`
 - Voice nathath text mode eka digatama wada karanawa. Voice nisa
   JARVIS crash wenne na.
+- **Phone web page eke voice command:** browser eke speech
+  recognition eka iPhone Safari eke mic permission dunnath
+  "not-allowed" kiyala fail wenawa, e nisa command eka phone eken
+  record karala (MediaRecorder) server ekata yawala, server eke
+  faster-whisper **tiny** model eken therum gannawa
+  (`POST /api/transcribe`, token eka one, audio eka save karanne
+  na). Docker image eke model eka build ekedima download karala
+  thiyenawa (`requirements-server.txt`), e nisa cloud restart
+  unath ayeth download karanna one na. Palaweni voice command eka
+  tikak slow wenna puluwan (model eka load wenawa); free tier eke
+  CPU adu nisa thathpara keepayak yanna puluwan. Model eka
+  wenas karanna `JARVIS_WHISPER_MODEL`, language eka force
+  karanna `JARVIS_WHISPER_LANGUAGE=si` (nathnam auto-detect).
 
 ## 4. Passe AI model ekak plug karanna
 
@@ -159,8 +172,11 @@ Chat page eke udin thiyena **🔒 Lock** button eken:
   eka obuwama mulin e phrase ekama kiyala katahada check karanawa
   (samana kama % ekath pennanawa), aduragaththoth chat eke
   **🎤 Command eka kiyanna obanna** button ekak enawa — eka obala
-  command eka kiyanna (iPhone Safari eke mic permission ekata
-  aluth tap ekak one nisa). Wena katahadak nam respond karanne na.
+  command eka kiyanna; thathpara 5kin auto nawathinawa, nathnam
+  iwara unama button eka ayeth obanna. Command eka record karala
+  oyage server ekata yawala therum gannawa (audio eka save
+  karanne na), ita passe normal message ekak wage JARVIS
+  uththara denawa. Wena katahadak nam respond karanne na.
   "Mic permission dunne na" awoth: address bar eke "AA" >
   Website Settings > Microphone > Allow, nathnam
   Settings > Safari > Microphone > Allow.
