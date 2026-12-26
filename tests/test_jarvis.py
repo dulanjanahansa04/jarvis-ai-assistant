@@ -30,7 +30,8 @@ os.environ.pop("JARVIS_API_KEY", None)
 os.environ["JARVIS_SEARCH"] = "off"
 
 from core import (brain, clock, commands, health, language, memory,
-                  model, proposals, search, stt, tools, tts)  # noqa: E402
+                  model, proposals, search, stt, tools, tts,
+                  weather)  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
 from core.engine import respond  # noqa: E402
 
@@ -1558,7 +1559,7 @@ class TestProposalStatusFollowups(unittest.TestCase):
 class TestStage1Tools(unittest.TestCase):
     """Stage 1: Gemini brain gets real tools (mocked API).
 
-    Weather question -> search_internet; remember -> fact saved;
+    Weather question -> get_weather (local + tool); remember -> fact saved;
     feature wish -> create_proposal PENDING only. No tool may
     publish/send/delete/approve.
     """
@@ -1604,33 +1605,120 @@ class TestStage1Tools(unittest.TestCase):
                     "function": {"name": name,
                                  "arguments": json.dumps(arguments)}}]}
 
-    def test_weather_question_triggers_search_tool(self):
-        found = {"answer": "Dubai 38C, sunny", "source": "Test",
-                 "link": "https://example.com"}
-        with mock.patch("core.tools.internet_search",
-                        return_value=found) as search_mock, \
-                self._run_api([
-                    self._tool_call(
-                        "search_internet",
-                        {"query": "Dubai weather today"}),
-                    {"role": "assistant",
-                     "content": "Ada Dubai wala 38C, awuwa thiyenawa."},
-                ]):
+    _FAKE_WEATHER = {
+        "city": "Dubai", "country": "United Arab Emirates",
+        "temperature_c": 38.2, "feels_like_c": 40.1,
+        "humidity_percent": 30, "wind_kmh": 12.0,
+        "condition": "clear sky", "weather_code": 0,
+        "high_c": 41.0, "low_c": 29.0,
+        "rain_chance_percent": 0, "source": "Open-Meteo"}
+
+    def test_weather_exact_phrase_local_intent(self):
+        # Live bug: generic search found no weather. The exact
+        # phrase must answer locally from Open-Meteo, with no
+        # API/search call at all.
+        with mock.patch("core.weather.get_weather",
+                        return_value=dict(self._FAKE_WEATHER)) \
+                as weather_mock, \
+                mock.patch("core.tools.internet_search") \
+                as search_mock:
             reply = handle("Dubai wala ada weather eka kohomada?")
-        self.assertIn("38C", reply)
-        search_mock.assert_called_once()
-        self.assertIn("Dubai weather",
-                      search_mock.call_args[0][0])
-        # Tools offered with tool_choice auto; result fed back.
-        self.assertEqual(self.payloads[0]["tool_choice"], "auto")
+        weather_mock.assert_called_once_with("Dubai")
+        search_mock.assert_not_called()
+        self.assertEqual(self.payloads, [])  # brain not needed
+        self.assertIn("Dubai", reply)
+        self.assertIn("38°C", reply)
+        self.assertIn("clear sky", reply)
+        self.assertNotIn("hoyaganna bari", reply)
+
+    def test_weather_failure_is_honest(self):
+        with mock.patch("core.weather.get_weather",
+                        return_value=None):
+            reply = handle("Dubai wala ada weather eka kohomada?")
+        self.assertIn("hoyaganna bari una", reply)
+
+    def test_get_weather_tool_for_brain(self):
+        # The brain also gets get_weather as a real tool.
+        with mock.patch("core.weather.get_weather",
+                        return_value=dict(self._FAKE_WEATHER)) \
+                as weather_mock, \
+                self._run_api([
+                    self._tool_call("get_weather",
+                                    {"city": "Dubai"}),
+                    {"role": "assistant",
+                     "content": "Ada Dubai wala 38°C, clear sky."},
+                ]):
+            reply = handle("Mata ada dawas gana wistharayak "
+                           "kiyanna puluwanda?")
+        self.assertIn("38°C", reply)
+        weather_mock.assert_called_once_with("Dubai")
         names = [t["function"]["name"]
                  for t in self.payloads[0]["tools"]]
-        self.assertIn("search_internet", names)
+        self.assertIn("get_weather", names)
         tool_msgs = [m for m in self.payloads[1]["messages"]
                      if m.get("role") == "tool"]
-        self.assertEqual(len(tool_msgs), 1)
-        self.assertIn("38C", tool_msgs[0]["content"])
+        result = json.loads(tool_msgs[0]["content"])
+        self.assertTrue(result["found"])
+        self.assertEqual(result["temperature_c"], 38.2)
         self.assertEqual(tool_msgs[0]["tool_call_id"], "call_1")
+        # Direct execute + honest failure shape.
+        with mock.patch("core.weather.get_weather",
+                        return_value=None):
+            failed = json.loads(tools.execute_tool(
+                "get_weather", {"city": "Nowhere"}))
+        self.assertFalse(failed["found"])
+
+    def test_open_meteo_parsing_mocked(self):
+        # Geocoding + forecast JSON -> plain weather dict.
+        replies = [
+            {"results": [{"name": "Dubai",
+                          "country": "United Arab Emirates",
+                          "latitude": 25.27, "longitude": 55.3}]},
+            {"current": {"temperature_2m": 38.2,
+                         "relative_humidity_2m": 30,
+                         "apparent_temperature": 40.1,
+                         "is_day": 1, "weather_code": 0,
+                         "wind_speed_10m": 12.0},
+             "daily": {"weather_code": [0],
+                       "temperature_2m_max": [41.0],
+                       "temperature_2m_min": [29.0],
+                       "precipitation_probability_max": [0]}},
+        ]
+        with mock.patch.dict(os.environ,
+                             {"JARVIS_SEARCH": "on"}), \
+                mock.patch("core.weather._fetch_json",
+                           side_effect=replies) as fetch_mock:
+            result = weather.get_weather("Dubai")
+        self.assertEqual(result["city"], "Dubai")
+        self.assertEqual(result["temperature_c"], 38.2)
+        self.assertEqual(result["condition"], "clear sky")
+        self.assertEqual(result["high_c"], 41.0)
+        self.assertEqual(result["source"], "Open-Meteo")
+        urls = [call[0][0] for call in fetch_mock.call_args_list]
+        self.assertIn("geocoding-api.open-meteo.com", urls[0])
+        self.assertIn("api.open-meteo.com", urls[1])
+        # Unknown city / search off -> honest None, no crash.
+        with mock.patch.dict(os.environ,
+                             {"JARVIS_SEARCH": "on"}), \
+                mock.patch("core.weather._fetch_json",
+                           return_value={"results": []}):
+            self.assertIsNone(weather.get_weather("Nowhere"))
+        with mock.patch.dict(os.environ,
+                             {"JARVIS_SEARCH": "off"}):
+            self.assertIsNone(weather.get_weather("Dubai"))
+
+    def test_fact_recall_beats_date_intent(self):
+        # Live bug: "mage gym time eka kawadda?" answered the
+        # date. Fact recall must win for kawadda/kiyada/mokakda.
+        memory.remember("gym time", "heta 6ta")
+        for phrase in ("mage gym time eka kawadda?",
+                       "mage gym time eka kiyada?",
+                       "mage gym time mokakda?"):
+            reply = handle(phrase)
+            self.assertIn("heta 6ta", reply, phrase)
+            self.assertNotIn("Ada Dubai wala", reply, phrase)
+        # Plain date question still gets the date.
+        self.assertIn("Ada Dubai wala", handle("ada kawadda"))
 
     def test_remember_tool_saves_fact(self):
         with self._run_api([
@@ -1683,7 +1771,8 @@ class TestStage1Tools(unittest.TestCase):
     def test_no_dangerous_tools_exist(self):
         self.assertEqual(
             tools.TOOL_NAMES,
-            ["search_internet", "get_time", "remember_fact",
+            ["search_internet", "get_weather", "get_time",
+             "remember_fact",
              "recall_facts", "add_reminder", "list_reminders",
              "create_proposal"])
         for name in ("publish_post", "send_message", "delete",

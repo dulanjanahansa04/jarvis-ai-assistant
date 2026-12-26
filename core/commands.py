@@ -10,7 +10,7 @@ import socket
 import webbrowser
 
 from core import (brain, clock, health, language, memory, model,
-                  proposals, search, wifi)
+                  proposals, search, weather, wifi)
 
 SITES = {
     "google": "https://www.google.com",
@@ -158,6 +158,149 @@ def _date_reply(lang):
                                         now.strftime("%Y-%m-%d"))
     return "Today in %s is %s." % (
         clock.place(lang), now.strftime("%A, %d %B %Y"))
+
+
+def _fact_lookup(key):
+    """Recall a saved fact, tolerating 'eka' and extra words.
+
+    Live bug 2026-12-26: "mage gym time eka kawadda?" answered
+    today's date - the recall pattern only knew "mokakda", so the
+    fuzzy date intent ("kawadda") hijacked it, and the key carried
+    a trailing "eka" the saved fact ("gym time") does not have.
+    Returns (display_key, value_or_None).
+    """
+    cleaned = (key or "").strip().strip(".!?…").strip()
+    cleaned = re.sub(r"\s+(?:eka|එක)$", "", cleaned,
+                     flags=re.IGNORECASE).strip()
+    value = memory.recall(cleaned)
+    if value is not None:
+        return cleaned, value
+    facts = memory.all_facts()
+    lower = cleaned.lower()
+    # "gym time eka" / "ada gym time" -> saved "gym time".
+    for fact_key in sorted(facts, key=len, reverse=True):
+        if fact_key and (lower == fact_key
+                         or lower.endswith(" " + fact_key)
+                         or fact_key in lower):
+            return fact_key, facts[fact_key]
+    words = set(re.findall(r"[a-z0-9]+", lower))
+    for fact_key in sorted(facts, key=len, reverse=True):
+        fact_words = set(re.findall(r"[a-z0-9]+", fact_key))
+        if fact_words and fact_words <= words:
+            return fact_key, facts[fact_key]
+    return cleaned, None
+
+
+_WEATHER_FILLER = {
+    "mata", "kiyanna", "kiyanne", "puluwanda", "ada", "dan",
+    "heta", "please", "tell", "me", "what", "is", "the",
+    "how", "in", "at", "eka", "eke",
+}
+
+
+def _weather_city(text, lower):
+    """City for a weather question, or None if not one.
+
+    "Dubai wala ada weather eka kohomada?" -> "Dubai". A weather
+    FEATURE request ("weather tool ekak hadanna") is not a
+    weather question and returns None. No place named -> the
+    default city (Dubai, where Dulanjan is).
+    """
+    if any(w in lower for w in ("tool", "hadanna", "hadala",
+                                 "add karanna", "proposal",
+                                 "feature")):
+        return None
+    if not any(w in lower for w in ("weather", "kalagunaya",
+                                     "කාලගුණ")):
+        return None
+    match = re.search(
+        r"([A-Za-z][A-Za-z .'-]*?)\s+wala\b[^?]*"
+        r"(?:weather|kalagunaya)", text, re.IGNORECASE)
+    if not match:
+        match = re.search(
+            r"(?:weather|kalagunaya)(?:\s+eka)?\s+"
+            r"([A-Za-z][A-Za-z .'-]*?)\s+wala\b",
+            text, re.IGNORECASE)
+    if not match:
+        match = re.search(
+            r"weather[^?]*\b(?:in|at)\s+"
+            r"([A-Za-z][A-Za-z .'-]*?)(?:\s+today|\?|$)",
+            text, re.IGNORECASE)
+    if match:
+        words = [w for w in match.group(1).strip().split()
+                 if w.lower() not in _WEATHER_FILLER]
+        # Drop leading filler phrases, keep the place itself
+        # (multi-word places like "Nuwara Eliya" survive).
+        while words and words[0].lower() in _WEATHER_FILLER:
+            words.pop(0)
+        if words:
+            return " ".join(words[-3:])
+    return weather.default_city()
+
+
+def _num(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return str(int(round(number)))
+
+
+def _weather_reply(lang, city):
+    """Live weather from Open-Meteo, or an honest failure."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    result = weather.get_weather(city)
+    if not result:
+        return pick(
+            "%s කාලගුණය හොයාගන්න බැරි වුණා. Internet එක බලලා "
+            "ආයෙත් අහන්න." % city,
+            "%s weather eka hoyaganna bari una. Internet eka "
+            "balala ayeth ahanna." % city,
+            "I couldn't get the weather for %s. Check the "
+            "internet and ask again." % city)
+    place = result.get("city") or city
+    parts = []
+    temp = _num(result.get("temperature_c"))
+    if temp is not None:
+        parts.append("%s°C" % temp)
+    if result.get("condition"):
+        parts.append(result["condition"])
+    feels = _num(result.get("feels_like_c"))
+    humidity = _num(result.get("humidity_percent"))
+    wind = _num(result.get("wind_kmh"))
+    high = _num(result.get("high_c"))
+    low = _num(result.get("low_c"))
+    rain = _num(result.get("rain_chance_percent"))
+    detail = []
+    if feels is not None:
+        detail.append(pick("දැනෙන විදිහ %s°C වගේ" % feels,
+                           "denena widiya %s°C wage" % feels,
+                           "feels like %s°C" % feels))
+    if humidity is not None:
+        detail.append("humidity %s%%" % humidity)
+    if wind is not None:
+        detail.append(pick("සුළඟ %s km/h" % wind,
+                           "wind eka %s km/h" % wind,
+                           "wind %s km/h" % wind))
+    today = []
+    if high is not None and low is not None:
+        today.append(pick("අද උපරිම %s°C, අවම %s°C" % (high, low),
+                          "ada high %s°C, low %s°C" % (high, low),
+                          "today's high %s°C, low %s°C"
+                          % (high, low)))
+    if rain is not None:
+        today.append(pick("වැස්ස chance එක %s%%" % rain,
+                          "wassa chance eka %s%%" % rain,
+                          "rain chance %s%%" % rain))
+    reply = pick("අද %s කාලගුණය: " % place,
+                 "Ada %s wala weather eka: " % place,
+                 "Weather in %s today: " % place)
+    reply += ", ".join(parts) + "."
+    if detail:
+        reply += " " + ", ".join(detail) + "."
+    if today:
+        reply += " " + ", ".join(today) + "."
+    return reply + " (%s)" % result.get("source", "Open-Meteo")
 
 
 def _teach_reply(lang, question, answer):
@@ -997,15 +1140,21 @@ def handle(command):
             % (key, value),
             "Got it. I'll remember your %s is %s." % (key.lower(), value))
 
-    match = re.match(r"what is my (.+?)\??$", text, re.IGNORECASE)
+    # "mage <fact> kawadda/kiyada/mokakda?" is fact recall, NOT
+    # the date/time intent - it must win over the fuzzy "kawadda"
+    # date match below (live bug 2026-12-26: gym time -> date).
+    match = re.match(
+        r"(?:what is|when is|what time is) my (.+?)\??$",
+        text, re.IGNORECASE)
     if not match:
-        match = re.match(r"mage (.+?) (?:mokakda|mokadda)\??$", text,
-                         re.IGNORECASE)
+        match = re.match(
+            r"mage (.+?) (?:mokakda|mokadda|kawadda|kawada|"
+            r"kiyada|keeyada)\??$", text, re.IGNORECASE)
     if not match:
-        match = re.match(r"මගේ (.+?) මොකක්ද\??$", text)
+        match = re.match(
+            r"මගේ (.+?) (?:මොකක්ද|කවද්ද|කීයද)\??$", text)
     if match:
-        key = match.group(1).strip()
-        value = memory.recall(key)
+        key, value = _fact_lookup(match.group(1))
         if value is None:
             memory.set_last_unknown(text)
             return pick(
@@ -1155,6 +1304,13 @@ def handle(command):
             % query,
             "I couldn't find '%s' on the internet. If you know, "
             "teach me: 'answer: <answer>'." % query)
+
+    # --- live weather: own keyless source, not generic search ---
+    # Generic search has no live weather, so "Dubai wala ada
+    # weather eka kohomada?" used to end in "hoyaganna bari una".
+    city = _weather_city(text, lower)
+    if city:
+        return _weather_reply(lang, city)
 
     # --- fuzzy intents: word order / extra words still match ---
     words = set(re.findall(r"[a-z']+", lower))

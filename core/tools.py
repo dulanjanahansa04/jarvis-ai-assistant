@@ -23,7 +23,7 @@ still falls back to the existing search/teach routing.
 
 import json
 
-from core import clock, memory
+from core import clock, memory, weather
 from core.search import search as internet_search
 
 # Caps so a confused brain cannot stuff memory or queries.
@@ -32,6 +32,7 @@ _MAX_KEY = 100
 _MAX_VALUE = 500
 _MAX_TEXT = 500
 _MAX_FEATURE = 500
+_MAX_CITY = 100
 
 
 def _fn(name, description, properties, required):
@@ -54,13 +55,27 @@ TOOL_DEFINITIONS = [
     _fn(
         "search_internet",
         "Search the internet for current or factual information "
-        "(weather, news, prices, who/what/where). Use this "
+        "(news, prices, who/what/where). For weather use "
+        "get_weather instead. Use this "
         "whenever the answer may have changed or you are not "
         "sure. Returns a short answer with its source.",
         {"query": {"type": "string",
                    "description": "Short search query, e.g. "
                                   "'Dubai weather today'"}},
         ["query"],
+    ),
+    _fn(
+        "get_weather",
+        "Get the current live weather for a city (temperature, "
+        "condition, humidity, wind, today's high/low and rain "
+        "chance). Use for ANY weather question, e.g. 'Dubai wala "
+        "ada weather eka kohomada?'. Never guess weather and "
+        "never use search_internet for it.",
+        {"city": {"type": "string",
+                  "description": "City name, e.g. 'Dubai'. "
+                                 "Use 'Dubai' if he does not "
+                                 "name a place."}},
+        ["city"],
     ),
     _fn(
         "get_time",
@@ -137,6 +152,19 @@ def _search_internet(args, lang):
             "link": result.get("link", "")}
 
 
+def _get_weather(args, lang):
+    city = _clean(args.get("city"), _MAX_CITY) or weather.default_city()
+    result = weather.get_weather(city)
+    if not result:
+        return {"city": city, "found": False,
+                "note": "Weather lookup failed (offline, unknown "
+                        "city, or search disabled). Say so "
+                        "honestly; do not invent a forecast."}
+    result = dict(result)
+    result["found"] = True
+    return result
+
+
 def _get_time(args, lang):
     now = clock.now()
     return {"place": clock.place(lang),
@@ -204,6 +232,7 @@ def _create_proposal(args, lang):
 
 _HANDLERS = {
     "search_internet": _search_internet,
+    "get_weather": _get_weather,
     "get_time": _get_time,
     "remember_fact": _remember_fact,
     "recall_facts": _recall_facts,
