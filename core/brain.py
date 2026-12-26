@@ -40,7 +40,15 @@ _WHAT_CAN_YOU_DO = ("mokakda karanna puluwan", "what can you do",
                     "karanna puluwan dewal", "karanna puluwan monawada",
                     "puluwan dewal monawada", "udaw karanna puluwanda",
                     "mata udaw karanna", "can you help",
+                    # Dulanjan's 2026-12-26 screenshot wording:
+                    # "Oyata monada karanna puluwan?" got the fallback.
+                    "oyata monada karanna puluwan",
+                    "monada karanna puluwan",
+                    "oyata monawada karanna puluwan",
+                    "monawada karanna puluwan",
+                    "oyata mokakda karanna puluwan",
                     "ඔයාට මොනවද කරන්න පුළුවන්",
+                    "මොනවද කරන්න පුළුවන්",
                     "කරන්න පුළුවන් දේවල්", "මට උදව් කරන්න පුළුවන්ද")
 _SMART = ("oya smart da", "oya smartda", "are you smart", "oya dakshada",
           "ඔයා දක්ෂද")
@@ -116,12 +124,12 @@ def reply(text, lang=None):
     if any(p in lower for p in _WHO_ARE_YOU):
         return language.pick(
             lang,
-            "මම JARVIS, ඔබේ පෞද්ගලික සහායකයා. මම ඔබේම උපාංගයේ "
-            "වැඩ කරනවා, ඔබේ දේවල් පිටතට යවන්නේ නැහැ.",
-            "Mama JARVIS, oyage personal assistant. Mama oyagema "
-            "device eke wada karanawa, oyage dewal pitata yawanne na.",
-            "I'm JARVIS, your private personal assistant. I run on "
-            "your own device and don't send your things anywhere.",
+            "මම JARVIS, ඔබේ පෞද්ගලික සහායකයා. මගේ මතකය ඔබේමයි; "
+            "'privacy' කියලා ඇහුවොත් විස්තර කියන්නම්.",
+            "Mama JARVIS, oyage personal assistant. Mage mathaka "
+            "oyagemai; 'privacy' kiyala ahuwoth wisthara kiyannam.",
+            "I'm JARVIS, your private personal assistant. My memory "
+            "is yours; ask 'privacy' for the details.",
         )
     if any(p in lower for p in _WHAT_DO_YOU_DO):
         return language.pick(
@@ -149,6 +157,7 @@ def reply(text, lang=None):
             "- කතා කරන්න, joke එකක් කියන්න\n"
             "- internet එකෙන් හොයන්න ('හොයන්න: ...')\n"
             "- ඔබ උගන්නන දේවල් ඉගෙන ගන්න ('ඉගෙන ගන්න: ...')\n"
+            "- කලින් කතා කරපු දේවල් මතක තියාගන්න ('history බලන්න')\n"
             "සම්පූර්ණ ලැයිස්තුවට 'උදව්' කියලා type කරන්න.",
             "Mata karanna puluwan dewal:\n"
             "- Welawa saha dinaya kiyanna ('welawa', 'dinaya')\n"
@@ -160,6 +169,8 @@ def reply(text, lang=None):
             "- Katha karanna, joke ekak kiyanna\n"
             "- Internet eken hoyanna ('hoyanna: ...')\n"
             "- Oya ugannana dewal igena ganna ('igena ganna: ...')\n"
+            "- Kalin katha karapu dewal mathaka thiyaganna "
+            "('history balanna')\n"
             "Sampurna list ekata 'udaw' kiyala type karanna.",
             "Things I can do:\n"
             "- Tell the time and date ('time', 'date')\n"
@@ -170,6 +181,7 @@ def reply(text, lang=None):
             "- Chat and tell a joke\n"
             "- Look things up online ('search: ...')\n"
             "- Learn what you teach me ('learn: ...')\n"
+            "- Remember our past conversations ('history')\n"
             "Type 'help' for the full list.",
         )
     if any(p in lower for p in _SMART):

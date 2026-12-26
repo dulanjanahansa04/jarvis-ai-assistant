@@ -14,7 +14,11 @@ database on the next save. It never crashes because of the database.
 - notes
 - reminders (a simple list Dulanjan can add to and tick off)
 - learned   (Q&A Dulanjan taught JARVIS; capped, plain text only)
-- history   (optional; set JARVIS_HISTORY=off to disable)
+- history   (every conversation turn, capped; set JARVIS_HISTORY=off
+             to disable). History lives in this same memory document,
+             so with DATABASE_URL set it is permanent too: removing
+             the free API brain later does NOT erase what was talked
+             about - the rule/offline brain can still recall it.
 
 If the file is corrupted it is backed up and recreated instead of
 crashing (self-healing). The data folder is git-ignored and must never
@@ -31,7 +35,10 @@ from datetime import datetime
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
-_MAX_HISTORY = 200
+MAX_HISTORY = 200          # conversation turns kept (permanent memory)
+_MAX_HISTORY = MAX_HISTORY
+MAX_HISTORY_USER_LEN = 1000
+MAX_HISTORY_REPLY_LEN = 2000
 MAX_LEARNED = 500
 MAX_QUESTION_LEN = 300
 MAX_ANSWER_LEN = 1000
@@ -379,12 +386,26 @@ def last_learned():
     return _load().get("last_learned", "")
 
 
-# --- history (optional, local only) --------------------------------------
+# --- history: permanent conversation memory ------------------------------
+# Every user+JARVIS turn is saved here (thus in Postgres when
+# DATABASE_URL is set), capped at MAX_HISTORY turns with each side
+# truncated. This is what survives a brain swap: talk through the
+# free API brain today, remove it later, and the rule/offline brain
+# can still answer "api kalin katha kale mokakda?" from this history.
+# JARVIS_HISTORY=off disables saving (privacy choice, loses recall).
 
 def history_enabled():
     return os.environ.get("JARVIS_HISTORY", "on").strip().lower() not in {
         "off", "no", "0", "false",
     }
+
+
+def _stamp():
+    try:
+        from core import clock
+        return clock.now().isoformat(timespec="seconds")
+    except Exception:  # noqa: BLE001 - a stamp must never break saving
+        return datetime.now().isoformat(timespec="seconds")
 
 
 def add_history(user_text, reply_text):
@@ -393,16 +414,28 @@ def add_history(user_text, reply_text):
     try:
         data = _load()
         data["history"].append(
-            {"at": datetime.now().isoformat(timespec="seconds"),
-             "user": user_text, "jarvis": reply_text}
+            {"at": _stamp(),
+             "user": (user_text or "")[:MAX_HISTORY_USER_LEN],
+             "jarvis": (reply_text or "")[:MAX_HISTORY_REPLY_LEN]}
         )
-        data["history"] = data["history"][-_MAX_HISTORY:]
+        data["history"] = data["history"][-MAX_HISTORY:]
         _save(data)
     except OSError:
         pass  # history must never break a reply
 
 
+def all_history(limit=None):
+    """Saved turns, oldest first. `limit` keeps only the newest ones."""
+    items = [dict(i) for i in _load()["history"] if isinstance(i, dict)]
+    if limit is not None:
+        items = items[-limit:] if limit > 0 else []
+    return items
+
+
 def clear_history():
+    """Erase conversation history only. Facts/learned stay. Returns count."""
     data = _load()
+    count = len(data["history"])
     data["history"] = []
     _save(data)
+    return count

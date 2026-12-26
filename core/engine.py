@@ -15,6 +15,11 @@ Modules stay separate (the Emergent monolith lesson):
 from core import health, language, memory
 from core.commands import handle
 
+_CLEAR_HISTORY = {
+    "history makanna", "history eka makanna", "clear history",
+    "delete history", "history මකන්න", "ඉතිහාසය මකන්න",
+}
+
 
 def respond(message):
     """Answer one message. Never raises: errors are logged, not fatal."""
@@ -36,5 +41,9 @@ def respond(message):
     if reply == "EXIT":
         reply = language.pick(lang, "ආයුබෝවන්, පරිස්සමින් ඉන්න.",
                               "Hari, parissamin inna.", "Goodbye.")
-    memory.add_history(text, reply)
+    # Every turn goes into permanent history (brain swaps keep it),
+    # except the clear-history command itself - saving that turn
+    # would instantly resurrect one entry after erasing.
+    if text.strip().lower() not in _CLEAR_HISTORY:
+        memory.add_history(text, reply)
     return reply

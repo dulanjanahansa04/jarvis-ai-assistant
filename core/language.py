@@ -45,6 +45,8 @@ _SINGLISH_WORDS = {
     "kohe", "koheda", "mona", "rate", "rata", "rataka", "thana",
     "thanaka", "welawada", "thiyenawada", "innawada", "yanawada",
     "enawada", "karanawada", "danna", "dannawada",
+    # History commands: "history makanna", "api kalin katha kale..."
+    "makanna", "makuwa", "kalin", "katha", "kale", "monada",
 }
 
 

@@ -8,7 +8,10 @@ interface, and JARVIS_MODEL chooses which adapter sits behind it:
   JARVIS_MODEL=rwkv      local RWKV-LM file (see core/models/rwkv.py)
   JARVIS_MODEL=gpt4all   local GPT4All .gguf (core/models/gpt4all.py)
   JARVIS_MODEL=deepseek  DeepSeek API, your key in JARVIS_API_KEY
-  JARVIS_MODEL=api       any OpenAI-compatible API
+  JARVIS_MODEL=api       any OpenAI-compatible API (default: Groq
+                         free tier). Memory + conversation history
+                         stay in JARVIS's own permanent memory, so
+                         removing the API later loses nothing.
 
 If the chosen model is missing/broken, JARVIS explains in Sinhala
 and answers with the rule brain instead of crashing - the exact
@@ -57,6 +60,40 @@ def status():
         return "%s - %s" % (model.name, model.status())
     except Exception:  # status must never crash JARVIS
         return "%s - status unknown" % model.name
+
+
+def api_configured():
+    """True when the free API brain is selected AND a key is set.
+
+    Routing uses this: known commands and taught answers always win;
+    normal conversation goes to the API brain only when configured,
+    otherwise search/teach fallback works exactly as before.
+    """
+    if current_name() not in ("api", "deepseek"):
+        return False
+    model = get_model()
+    return bool(getattr(model, "configured", lambda: False)())
+
+
+def try_generate(text, lang):
+    """(reply, note): reply is None when the model could not answer.
+
+    Lets the caller fall through to internet search / teach fallback
+    instead of showing a dead end, keeping the honest note to show
+    the user if nothing else answers either.
+    """
+    model = get_model()
+    if isinstance(model, RuleModel):
+        return None, ""
+    try:
+        reply = model.generate(text, lang)
+        if reply:
+            return reply, ""
+        return None, ""
+    except ModelUnavailable as exc:
+        return None, str(exc).strip()
+    except Exception:  # a broken adapter must never crash the core
+        return None, ""
 
 
 def generate(text, lang):

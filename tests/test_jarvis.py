@@ -664,5 +664,189 @@ class TestPermanentMemory(unittest.TestCase):
                 memory.database_url().startswith("postgresql://"))
 
 
+class _FakeApiResponse:
+    def __init__(self, payload):
+        self._body = json.dumps(payload).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return self._body
+
+
+class TestApiBrainAndHistory(unittest.TestCase):
+    """Free API brain + permanent history (mocked HTTP, no network).
+
+    Dulanjan's requirement: talk through a free API now, remove it
+    later, and JARVIS must still remember everything - never start
+    from zero again.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="jarvis-api-test-")
+        env = mock.patch.dict(os.environ, {
+            "JARVIS_DATA_DIR": self.tmp,
+            "JARVIS_SEARCH": "off",
+            "DATABASE_URL": "",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        for key in ("JARVIS_MODEL", "JARVIS_API_KEY",
+                    "JARVIS_API_BASE", "JARVIS_API_MODEL",
+                    "JARVIS_HISTORY"):
+            os.environ.pop(key, None)
+        model._cache.clear()
+        self.addCleanup(model._cache.clear)
+
+    def _enable_api(self):
+        os.environ["JARVIS_MODEL"] = "api"
+        os.environ["JARVIS_API_KEY"] = "test-key-not-real"
+        model._cache.clear()
+
+    def _ok_response(self, text="Hari, mama eka karannam."):
+        return _FakeApiResponse(
+            {"choices": [{"message": {"content": text}}]})
+
+    def test_capabilities_variant_from_screenshot(self):
+        reply = handle("Oyata monada karanna puluwan?")
+        self.assertIn("karanna puluwan dewal", reply)
+        self.assertNotIn("therenne na", reply)
+        self.assertIn("history balanna", reply)
+
+    def test_api_success_with_memory_and_history_context(self):
+        # Talk + teach in rule mode first: this must reach the API.
+        handle("mage nama Dulanjan mathaka thiyanna")
+        respond("welawa kiyada")
+        self._enable_api()
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            captured["auth"] = request.headers.get("Authorization")
+            captured["timeout"] = timeout
+            captured["payload"] = json.loads(
+                request.data.decode("utf-8"))
+            return self._ok_response("Hari Dulanjan, kiyanna.")
+
+        with mock.patch("core.models.api.urllib.request.urlopen",
+                        side_effect=fake_urlopen):
+            reply = handle("mata heta wada gana plan ekak gana "
+                           "hithanna deyak thiyenawa")
+        self.assertEqual(reply, "Hari Dulanjan, kiyanna.")
+        self.assertEqual(
+            captured["url"],
+            "https://api.groq.com/openai/v1/chat/completions")
+        self.assertEqual(captured["auth"], "Bearer test-key-not-real")
+        self.assertEqual(captured["timeout"], 20)
+        payload = captured["payload"]
+        self.assertEqual(payload["model"], "openai/gpt-oss-120b")
+        messages = payload["messages"]
+        self.assertIn("Singlish", messages[0]["content"])
+        self.assertIn("nama: Dulanjan", messages[0]["content"])
+        contents = [m["content"] for m in messages]
+        self.assertTrue(any("welawa kiyada" in c for c in contents))
+        self.assertIn("plan ekak", contents[-1])
+
+    def test_learned_answer_beats_api(self):
+        handle("igena ganna: mage kamathima paata mokakda = nil paata")
+        self._enable_api()
+        with mock.patch("core.models.api.urllib.request.urlopen") as net:
+            reply = handle("mage kamathima paata mokakda?")
+        self.assertIn("nil paata", reply)
+        net.assert_not_called()
+
+    def test_api_failure_falls_back_with_note(self):
+        self._enable_api()
+        with mock.patch(
+                "core.models.api.urllib.request.urlopen",
+                side_effect=urllib.error.URLError("down")):
+            reply = handle("mata aluth idea ekak gana kiyanna")
+        self.assertIn("API ekata sambandha wenna bari una", reply)
+        self.assertIn("therenne na", reply)  # teach fallback kept
+        self.assertTrue(memory.last_unknown())
+
+    def test_api_rate_limit_note(self):
+        self._enable_api()
+        error = urllib.error.HTTPError(
+            "https://api.groq.com", 429, "rate", None, None)
+        with mock.patch("core.models.api.urllib.request.urlopen",
+                        side_effect=error):
+            reply = handle("mata aluth idea ekak gana wisthara karanna")
+        self.assertIn("limit", reply)
+
+    def test_api_without_key_no_network_rule_fallback(self):
+        os.environ["JARVIS_MODEL"] = "api"
+        os.environ.pop("JARVIS_API_KEY", None)
+        model._cache.clear()
+        self.assertFalse(model.api_configured())
+        self.assertIn("not set up", model.status())
+        self.assertIn("JARVIS_API_KEY", model.status())
+        with mock.patch("core.models.api.urllib.request.urlopen") as net:
+            reply = handle("mata aluth idea ekak gana kiyanna")
+        net.assert_not_called()
+        self.assertIn("therenne na", reply)
+
+    def test_history_saved_capped_and_truncated(self):
+        for i in range(205):
+            memory.add_history("prashnaya %d" % i, "uththare %d" % i)
+        history = memory.all_history()
+        self.assertEqual(len(history), 200)
+        self.assertEqual(history[0]["user"], "prashnaya 5")
+        self.assertTrue(history[-1]["at"])  # timestamp saved
+        memory.add_history("x" * 5000, "y" * 5000)
+        last = memory.all_history(limit=1)[0]
+        self.assertEqual(len(last["user"]),
+                         memory.MAX_HISTORY_USER_LEN)
+        self.assertEqual(len(last["jarvis"]),
+                         memory.MAX_HISTORY_REPLY_LEN)
+
+    def test_history_recall_after_brain_swap(self):
+        # Simulate a conversation held through the API brain...
+        memory.add_history("mata gym plan ekak hadanna",
+                           "Hari, mehema karanna...")
+        memory.add_history("heta udeta mokada karanne",
+                           "Api heta balamu.")
+        # ...then the API is removed: rule brain only.
+        os.environ.pop("JARVIS_MODEL", None)
+        os.environ.pop("JARVIS_API_KEY", None)
+        model._cache.clear()
+        reply = handle("api kalin katha kale mokakda?")
+        self.assertIn("gym plan", reply)
+        self.assertIn("heta udeta", reply)
+        self.assertNotIn("therenne na", reply)
+        view = handle("history balanna")
+        self.assertIn("gym plan", view)
+        self.assertIn("JARVIS:", view)
+        self.assertIn("gym plan", handle("කලින් කතා කළේ මොකක්ද?"))
+
+    def test_clear_history_keeps_facts_and_learned(self):
+        handle("mage nama Dulanjan mathaka thiyanna")
+        handle("igena ganna: mage paata mokakda = nil")
+        respond("welawa kiyada")
+        self.assertTrue(memory.all_history())
+        reply = respond("history makanna")
+        self.assertIn("makuwa", reply)
+        # The clear turn itself must not resurrect an entry.
+        self.assertEqual(memory.all_history(), [])
+        self.assertEqual(memory.recall("nama"), "Dulanjan")
+        self.assertIsNotNone(memory.find_learned("mage paata mokakda"))
+        self.assertIn("mukuth na", handle("history balanna"))
+
+    def test_privacy_and_diagnose_mention_api_when_on(self):
+        self.assertNotIn("API provider", handle("privacy"))
+        self._enable_api()
+        privacy = handle("privacy")
+        self.assertIn("API provider", privacy)
+        self.assertIn("JARVIS_SEARCH=off", privacy)
+        report = "\n".join(health.diagnose())
+        self.assertIn("History:", report)
+        self.assertIn("Free API brain eka ON", report)
+        self.assertIn("gpt-oss-120b", report)
+
+
 if __name__ == "__main__":
     unittest.main()

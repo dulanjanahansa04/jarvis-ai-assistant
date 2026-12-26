@@ -137,6 +137,7 @@ dammama athi:
 | Default (offline rule brain) | mukuth na |
 | RWKV-LM (offline) | `JARVIS_MODEL=rwkv`, `JARVIS_RWKV_MODEL=<model .pth path>`, `pip install rwkv` |
 | GPT4All (offline) | `JARVIS_MODEL=gpt4all`, `JARVIS_GPT4ALL_MODEL=<model .gguf path>`, `pip install gpt4all` |
+| Free API brain eka (Groq) | `JARVIS_MODEL=api`, `JARVIS_API_KEY=<oyage key eka>` (5d balanna) |
 | DeepSeek (internet) | `JARVIS_MODEL=deepseek`, `JARVIS_API_KEY=<oyage key eka>` |
 | Wena API model ekak | `JARVIS_MODEL=api`, `JARVIS_API_KEY=...`, `JARVIS_API_BASE=...`, `JARVIS_API_MODEL=...` |
 
@@ -151,8 +152,14 @@ kawadawath danna epa.
 
 ## 5. Memory saha privacy
 
-- Facts, notes, reminders, history: `data/user_memory.json` eke,
-  oyage device eke witharai. Database ekak one na.
+- Facts, notes, reminders, igena gath dewal, katha history eka:
+  ekama memory document eke. `DATABASE_URL` thiyenawanam eka
+  permanent database eke (5c), nathnam `data/user_memory.json` eke.
+- Katha history eka: hama message ekakma uththare ekka save
+  wenawa (anthima turns 200). Brain eka maru kalath, free API eka
+  ain kalath, history eka nathi wenne na. `history balanna`,
+  `api kalin katha kale mokakda`, `history makanna` commands
+  thiyenawa.
 - File eka corrupt unoth backup ekak thiyala aluth ekak hadanawa,
   crash wenne na.
 - History off karanna: `JARVIS_HISTORY=off`
@@ -234,6 +241,56 @@ Wadagath: connection string eke password ekak thiyenawa. Eka
 **kawadawath chat ekaka ho GitHub eke danna epa** — Render
 Environment ekata witharak danna.
 
+## 5d. Free API brain eka (Groq) + permanent history
+
+Rule brain eka commands walata hodai, eth normal katha walata
+free API brain ekak plug karanna puluwan. **Wadagathma de:**
+brain eka wena company ekaka unath, **memory ekai katha history
+ekai JARVIS ge permanent memory ekema** thiyenawa. Dawasaka API
+eka ain karala offline brain ekak dammath, kalin katha karapu
+hamadema mathaka thiyenawa - ayeth mula idan patan ganna one na.
+
+Groq free key ekak ganna widiya (Dulanjan ma karanna one, $0):
+
+1. **console.groq.com** gihin Google/GitHub eken sign up wenna
+   (free plan, card ekak one na).
+2. Left side eke **API Keys** > **Create API Key** obala key eka
+   copy karanna. Key eka ekaparak witharai pennanne.
+3. **Render** dashboard eke JARVIS service eka > **Environment**
+   page ekata gihin me variables danna:
+   - `JARVIS_MODEL` = `api`
+   - `JARVIS_API_KEY` = copy karapu key eka
+   - (optional) `JARVIS_API_BASE` =
+     `https://api.groq.com/openai/v1` - meka default ekamai,
+     danna one na
+   - (optional) `JARVIS_API_MODEL` = `openai/gpt-oss-120b` -
+     meka default ekamai. Fast podi model eka one nam
+     `openai/gpt-oss-20b`.
+4. **Save** obala **Manual Deploy > Deploy latest commit**.
+5. Test: JARVIS ta normal prashnayak ahanna, `diagnose` ahuwaama
+   "AI model: api - ready (openai/gpt-oss-120b ...)" pennanna one.
+
+Wadagath tika:
+
+- Key eka **kawadawath chat ekaka, code eke, GitHub eke danna
+  epa** - Render Environment ekata witharak danna.
+- Parana guides wala thiyena `llama-3.3-70b-versatile` model eka
+  Groq free tier eken 2026-08-16 ain karala (check kale
+  2026-12-26). Eka dammoth wada karanne na; default
+  `openai/gpt-oss-120b` eka use karanna.
+- Free limit thiyenawa (2026-12 check karaddi dawasata requests
+  100k wage, wenas wenna puluwan). Limit eka iwarai nam JARVIS
+  eka kiyala offline/search widihata uththara denawa, crash
+  wenne na.
+- Privacy: API brain eka on nam, oyage prashnayai langadi katha
+  karapu history ekai (anthima turns 20) uththara denna Groq
+  ekata yanawa. Ugannapu dewal/commands mulinma JARVIS genma
+  uththara denawa, API ekata yanne na.
+- API eka ain karanna: Render Environment eken `JARVIS_MODEL`
+  saha `JARVIS_API_KEY` makala redeploy karanna. Memory, igena
+  gath dewal, katha history okkoma ehemama thiyenawa;
+  `api kalin katha kale mokakda` ahala balanna puluwan.
+
 ## 6. Self-healing (bug awoth)
 
 - Bug ekak awoth JARVIS crash wenne na; error eka
@@ -257,8 +314,8 @@ core/language.py  Sinhala/Singlish/English lock eka
 core/commands.py  commands (bhasha thunenma)
 core/brain.py     offline rule brain eka (default)
 core/model.py     model interface eka (plug karanna)
-core/models/      rwkv.py / gpt4all.py / api.py (DeepSeek) / rule.py
-core/memory.py    local JSON memory (database one na)
+core/models/      rwkv.py / gpt4all.py / api.py (Groq free/DeepSeek) / rule.py
+core/memory.py    permanent memory + katha history (Postgres/file)
 core/search.py    internet search (keyless, JARVIS_SEARCH=off puluwan)
 core/clock.py     Dubai welawa (JARVIS_TZ, default Asia/Dubai)
 core/health.py    diagnose + safe auto-repair

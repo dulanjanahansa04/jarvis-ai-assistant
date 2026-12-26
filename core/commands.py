@@ -30,6 +30,8 @@ HELP = {
   ඉගෙන ගත් දේවල්          - උගන්නපු දේවල් බලන්න
   ඉගෙන ගත් එක අමතක කරන්න: <ප්‍රශ්නය> - උගන්නපු එකක් අමතක කරන්න
   හොයන්න: <දෙය>           - internet එකෙන් හොයලා කියන්න
+  history බලන්න           - කලින් කතා කරපු දේවල් බලන්න
+  history මකන්න           - කතා history එක මකන්න
   සටහන <text>             - සටහනක් දාන්න
   සටහන්                    - සටහන් බලන්න
   මතක් කරන්න <text>       - reminder එකක් දාන්න
@@ -53,6 +55,8 @@ HELP = {
   igena gath dewal         - ugannapu dewal balanna
   igena gath eka amathaka karanna: <prashnaya> - ugannapu ekak amathaka karanna
   hoyanna: <deya>          - internet eken hoyala kiyanna
+  history balanna          - kalin katha karapu dewal balanna
+  history makanna          - katha history eka makanna
   satahana <text>          - satahanak danna
   satahan                  - satahan balanna
   mathak karanna <text>    - reminder ekak danna
@@ -82,6 +86,8 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   reminder <number> done   - finish a reminder
   open <site>              - open google / youtube / github (internet)
   search: <thing>          - look it up on the internet and tell you
+  history                  - see our past conversation
+  clear history            - erase conversation history
   status                   - check if internet is available
   diagnose                 - self-check and safe auto-repair
   model                    - which AI model is plugged in
@@ -196,6 +202,103 @@ def _search_reply(lang, query):
                   "\n(Source: %s%s)") % (
                       source, (" - " + link) if link else "")
     return result["answer"] + footer
+
+
+def _privacy_reply(lang):
+    """One privacy text for exact + fuzzy paths (never diverge).
+
+    Honest about the free API brain: when it is configured, the
+    question + recent history go to the provider; memory/history
+    themselves stay in JARVIS's permanent memory either way.
+    """
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    base = pick(
+        "මම telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ. "
+        "මුහුණේ/කටහඬේ templates ඔබේ phone browser එකේ විතරයි, "
+        "cloud එකට යන්නේ නැහැ. Voice command audio එක ඔබේ "
+        "server එකේ තේරුම් අරන් මකලා දානවා, save වෙන්නේ නැහැ. "
+        "ඔබ කියන දේ සහ අපේ කතා history එක ඔබේම permanent "
+        "memory එකේ තියෙනවා. Internet හොයද්දී ප්‍රශ්නයේ "
+        "වචන විතරයි search එකට යන්නේ; JARVIS_SEARCH=off "
+        "දාලා ඒක නවත්තන්න පුළුවන්.",
+        "Mama telemetry yawanne na, social media hoyanne na. "
+        "Muhune/katahade templates oyage phone browser ekema "
+        "witharai, cloud ekata yanne na. Voice command audio "
+        "eka oyage server eke therum aran makala danawa, save "
+        "wenne na. Oya kiyana de saha ape katha history eka "
+        "oyagema permanent memory eke thiyenawa. Internet "
+        "hoyaddi prashnaye wachana witharai search ekata yanne; "
+        "JARVIS_SEARCH=off dala eka nawaththanna puluwan.",
+        "No telemetry, no social-media searching. Face/voice "
+        "templates stay only in your phone browser, never sent "
+        "to the cloud. Voice command audio is transcribed on "
+        "your own server and not stored. What you tell me and "
+        "our conversation history live in your own permanent "
+        "memory. Internet search sends only your question "
+        "words; set JARVIS_SEARCH=off to disable it.")
+    if model.api_configured():
+        base += pick(
+            " Free API brain එක on නිසා, ඔබේ ප්‍රශ්නයයි ලඟදි "
+            "කතා කරපු history එකයි උත්තර දෙන්න API provider "
+            "එකට යනවා. API එක අයින් කළත් memory එකයි history "
+            "එකයි මා ගාවම තියෙනවා.",
+            " Free API brain eka on nisa, oyage prashnayai langadi "
+            "katha karapu history ekai uththara denna API provider "
+            "ekata yanawa. API eka ain kalath memory ekai history "
+            "ekai ma gawama thiyenawa.",
+            " Because the free API brain is on, your question and "
+            "recent conversation history go to the API provider "
+            "to answer. Removing the API keeps your memory and "
+            "history here with me.")
+    return base
+
+
+def _short(text, limit=120):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def _history_recall_reply(lang):
+    """'Api kalin katha kale mokakda?' - from permanent history.
+
+    Works in rule/offline mode too: this is the brain-swap promise.
+    Talk through the free API today, remove it later, still recall.
+    """
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    turns = memory.all_history(limit=5)
+    if not turns:
+        return pick(
+            "අපි කලින් කතා කරපු දෙයක් මගේ history එකේ නැහැ තාම.",
+            "Api kalin katha karapu deyak mage history eke na thama.",
+            "There's no past conversation in my history yet.")
+    header = pick("අපි කලින් කතා කළේ මේවා ගැන:\n",
+                  "Api kalin katha kale mewa gana:\n",
+                  "We talked about these recently:\n")
+    lines = []
+    for turn in turns:
+        when = str(turn.get("at", ""))[:16].replace("T", " ")
+        lines.append("- %s %s" % (when, _short(turn.get("user", ""))))
+    footer = pick("\nසම්පූර්ණයෙන්ම බලන්න 'history බලන්න' කියන්න.",
+                  "\nSampurnayenma balanna 'history balanna' kiyanna.",
+                  "\nSay 'history' to see the full conversation.")
+    return header + "\n".join(lines) + footer
+
+
+def _history_view_reply(lang):
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    turns = memory.all_history(limit=10)
+    if not turns:
+        return pick("History එකේ මුකුත් නැහැ තාම.",
+                    "History eke mukuth na thama.",
+                    "No conversation history yet.")
+    header = pick("අන්තිම කතා ටික:\n", "Anthima katha tika:\n",
+                  "Our recent conversation:\n")
+    lines = []
+    for turn in turns:
+        when = str(turn.get("at", ""))[:16].replace("T", " ")
+        lines.append("[%s] Oya: %s" % (when, _short(turn.get("user", ""))))
+        lines.append("JARVIS: %s" % _short(turn.get("jarvis", "")))
+    return header + "\n".join(lines)
 
 
 _QUESTION_WORDS = (
@@ -335,6 +438,33 @@ def handle(command):
         return pick("හරි, '%s' අමතක කළා." % forgotten,
                     "Hari, '%s' amathaka kala." % forgotten,
                     "Done, I forgot '%s'." % forgotten)
+
+    # --- conversation history (permanent; survives brain swaps) ---
+    if lower in {"history", "history balanna", "history eka balanna",
+                 "katha history", "katha history balanna",
+                 "show history", "history බලන්න", "ඉතිහාසය බලන්න",
+                 "ඉතිහාසය"}:
+        return _history_view_reply(lang)
+    if lower in {"history makanna", "history eka makanna",
+                 "clear history", "delete history",
+                 "history මකන්න", "ඉතිහාසය මකන්න"}:
+        count = memory.clear_history()
+        return pick(
+            "හරි, කතා history එක මැකුවා (%d). ඔබ උගන්නපු දේවල් සහ "
+            "මතක තියාගත් දේවල් එහෙමම තියෙනවා." % count,
+            "Hari, katha history eka makuwa (%d). Oya ugannapu "
+            "dewal saha mathaka thiyagath dewal ehemama thiyenawa."
+            % count,
+            "Done, conversation history erased (%d turns). What "
+            "you taught me and asked me to remember stays." % count)
+    if any(p in lower for p in (
+            "kalin katha kale", "kalin katha karapu",
+            "api katha kale", "api katha karapu",
+            "anthimata katha kale", "last conversation",
+            "what did we talk", "what were we talking",
+            "කලින් කතා කළේ", "කලින් කතා කරපු",
+            "අපි කතා කළේ", "අන්තිමට කතා කළේ")):
+        return _history_recall_reply(lang)
 
     # --- learned answers: what Dulanjan taught beats guessing ---
     learned = memory.find_learned(text)
@@ -489,30 +619,7 @@ def handle(command):
                     "AI model: ") + model.status()
 
     if lower in {"privacy", "pudgalika", "පෞද්ගලිකත්වය"}:
-        return pick(
-            "මම telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ. "
-            "මුහුණේ/කටහඬේ templates ඔබේ phone browser එකේ විතරයි, "
-            "cloud එකට යන්නේ නැහැ. Voice command audio එක ඔබේ "
-            "server එකේ තේරුම් අරන් මකලා දානවා, save වෙන්නේ නැහැ. "
-            "ඔබ කියන දේ විතරයි "
-            "මම මතක තියාගන්නේ. Internet හොයද්දී ප්‍රශ්නයේ "
-            "වචන විතරයි search එකට යන්නේ; JARVIS_SEARCH=off "
-            "දාලා ඒක නවත්තන්න පුළුවන්.",
-            "Mama telemetry yawanne na, social media hoyanne na. "
-            "Muhune/katahade templates oyage phone browser ekema "
-            "witharai, cloud ekata yanne na. Voice command audio "
-            "eka oyage server eke therum aran makala danawa, save "
-            "wenne na. Oya kiyana de witharai mama "
-            "mathaka thiyaganne. Internet hoyaddi prashnaye "
-            "wachana witharai search ekata yanne; "
-            "JARVIS_SEARCH=off dala eka nawaththanna puluwan.",
-            "No telemetry, no social-media searching. Face/voice "
-            "templates stay only in your phone browser, never sent "
-            "to the cloud. Voice command audio is transcribed on "
-            "your own server and not stored. I only "
-            "remember what you tell me to remember. Internet "
-            "search sends only your question words; set "
-            "JARVIS_SEARCH=off to disable it.")
+        return _privacy_reply(lang)
 
     if lower.startswith("open "):
         site = lower[5:].strip()
@@ -604,30 +711,7 @@ def handle(command):
         return pick("මගේ check එක:\n", "Mage check eka:\n",
                     "Self-check:\n") + "\n".join("- " + l for l in lines)
     if "privacy" in lower or "පෞද්ගලික" in lower:
-        return pick(
-            "මම telemetry යවන්නේ නැහැ, social media හොයන්නේ නැහැ. "
-            "මුහුණේ/කටහඬේ templates ඔබේ phone browser එකේ විතරයි, "
-            "cloud එකට යන්නේ නැහැ. Voice command audio එක ඔබේ "
-            "server එකේ තේරුම් අරන් මකලා දානවා, save වෙන්නේ නැහැ. "
-            "ඔබ කියන දේ විතරයි "
-            "මම මතක තියාගන්නේ. Internet හොයද්දී ප්‍රශ්නයේ "
-            "වචන විතරයි search එකට යන්නේ; JARVIS_SEARCH=off "
-            "දාලා ඒක නවත්තන්න පුළුවන්.",
-            "Mama telemetry yawanne na, social media hoyanne na. "
-            "Muhune/katahade templates oyage phone browser ekema "
-            "witharai, cloud ekata yanne na. Voice command audio "
-            "eka oyage server eke therum aran makala danawa, save "
-            "wenne na. Oya kiyana de witharai mama "
-            "mathaka thiyaganne. Internet hoyaddi prashnaye "
-            "wachana witharai search ekata yanne; "
-            "JARVIS_SEARCH=off dala eka nawaththanna puluwan.",
-            "No telemetry, no social-media searching. Face/voice "
-            "templates stay only in your phone browser, never sent "
-            "to the cloud. Voice command audio is transcribed on "
-            "your own server and not stored. I only "
-            "remember what you tell me to remember. Internet "
-            "search sends only your question words; set "
-            "JARVIS_SEARCH=off to disable it.")
+        return _privacy_reply(lang)
     if "model" in words and any(
             w in lower for w in ("mokakda", "mokadda", "what", "which",
                                  "balanna", "wisthara")):
@@ -647,18 +731,37 @@ def handle(command):
             and "පුළුවන්ද" not in lower:
         return HELP[lang]
 
-    # --- conversation: rule brain first, then plugged-in model ---
+    # --- conversation routing ---
+    # Order: known commands + taught answers (above) always win,
+    # then rule-brain small talk, then the free API brain when
+    # configured (normal conversation, with permanent history as
+    # context), then internet search, then teach fallback. With no
+    # API configured this is exactly the old behaviour.
     answer = brain.reply(text, lang)
     if answer:
         return answer
+    note = ""
+    if model.api_configured():
+        reply, note = model.try_generate(text, lang)
+        if reply:
+            return reply
+        # API down / limit hit: fall through to search + fallback,
+        # keeping the honest note for the final reply.
+    elif model.current_name() != "rule":
+        # Local model (RWKV/GPT4All) or API selected without a key:
+        # search first for questions, then the model (which explains
+        # clearly if it cannot run), as before.
+        if _looks_like_question(text):
+            found = _search_reply(lang, text)
+            if found:
+                return found
+        return model.generate(text, lang)
     # Unknown question: try the internet before asking to be taught.
-    # Learned answers and known commands above always win.
     if _looks_like_question(text):
         found = _search_reply(lang, text)
         if found:
             return found
-    if model.current_name() == "rule":
-        # Unknown: remember it so "uththare: ..." can teach it.
-        memory.set_last_unknown(text)
-        return brain.fallback(text, lang)
-    return model.generate(text, lang)
+    # Unknown: remember it so "uththare: ..." can teach it.
+    memory.set_last_unknown(text)
+    fallback = brain.fallback(text, lang)
+    return (note + "\n" + fallback) if note else fallback

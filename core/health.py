@@ -69,6 +69,10 @@ def diagnose():
             "Memory: OK (%d facts, %d notes, %d reminders, %s)"
             % (len(facts), len(notes), len(reminders),
                memory.backend_name()))
+        report.append(
+            "History: %d katha turns save wela thiyenawa (%s) - "
+            "brain eka maru kalath mathaka thiyenawa"
+            % (len(memory.all_history()), memory.backend_name()))
     except Exception as exc:  # noqa: BLE001 - diagnose must not crash
         log_error("diagnose/memory", exc)
         report.append("Memory: PROBLEM (%s)" % exc)
@@ -114,10 +118,24 @@ def diagnose():
                 "core/memory.py", "core/language.py"):
         report.append("%s: %s" % (rel, "OK" if (root / rel).exists()
                                   else "MISSING"))
-    report.append(
+    privacy = (
         "Privacy: no telemetry. Face/voice templates oyage phone "
         "browser ekema witharai, cloud ekata yanne na. Command "
         "audio oyage server eke therum aran makala danawa, save "
         "wenne na. Search prashna witharai search sources walata "
         "yanne")
+    try:
+        from core import model
+        if model.api_configured():
+            privacy += (
+                ". Free API brain eka ON: prashnayai langadi katha "
+                "history ekai API provider ekata yanawa uththara "
+                "denna; memory/history JARVIS gawama permanent")
+        elif model.current_name() in ("api", "deepseek"):
+            privacy += (
+                ". API brain eka select karala eth JARVIS_API_KEY "
+                "na, e nisa offline brain eken wada")
+    except Exception:  # noqa: BLE001 - diagnose must not crash
+        pass
+    report.append(privacy)
     return report
