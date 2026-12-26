@@ -15,16 +15,23 @@ Security / privacy:
 - On cloud hosts (Render etc.) set JARVIS_TOKEN in the cloud
   settings yourself; never share it in chat or commit it.
 - No telemetry, no tracking. Only your messages and JARVIS replies.
+- WhatsApp door: GET/POST /webhook/whatsapp (Meta WhatsApp Cloud
+  API). No JARVIS_TOKEN there - Meta cannot send it. Instead every
+  POST must carry a valid X-Hub-Signature-256 (app secret) and only
+  Dulanjan's allowlisted number ever gets a reply. See
+  core/whatsapp.py and README section 5j.
 """
 
 import argparse
 import hmac
 import json
 import os
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
-from core import actions, documents, kali, photo, proposals
+from core import actions, documents, kali, photo, proposals, whatsapp
 from core import memory as _memory
 from core.models.base import ModelUnavailable
 from core.engine import respond
@@ -33,6 +40,8 @@ from core.stt import SpeechUnavailable, transcribe_bytes
 _MAX_BODY = 64 * 1024  # a chat message is small; reject anything huge
 # A few seconds of phone audio (m4a/webm) is well under 200 KB.
 _MAX_AUDIO = 2 * 1024 * 1024
+# Meta webhook payloads are small JSON (media arrives as IDs).
+_MAX_WEBHOOK = 256 * 1024
 
 
 def _token():
@@ -61,6 +70,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_text(self, code, text):
+        body = str(text).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _authorized(self):
         token = _token()
         if not token:
@@ -83,7 +102,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802 - http.server naming
         path = self.path.split("?")[0]
-        if path == "/api/proposals":
+        if path == "/webhook/whatsapp":
+            # Meta's one-time webhook verification handshake.
+            # Echoes hub.challenge only for the exact verify
+            # token Dulanjan set in Meta + Render (never in code).
+            query = self.path.split("?", 1)[1] if "?" in self.path \
+                else ""
+            params = {key: values[0] for key, values
+                      in parse_qs(query).items() if values}
+            status, body = whatsapp.verify_webhook(params)
+            self._send_text(status, body)
+        elif path == "/api/proposals":
             # Proposal cards for Dulanjan's approval (token required
             # whenever JARVIS_TOKEN is set, same as chat).
             if not self._authorized():
@@ -174,6 +203,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 - http.server naming
         path = self.path.split("?")[0]
+        if path == "/webhook/whatsapp":
+            self._whatsapp_webhook()
+            return
         # Dulanjan's approval buttons: /api/proposals/<id>/approve|reject
         parts = path.strip("/").split("/")
         is_proposal_action = (
@@ -265,6 +297,44 @@ class Handler(BaseHTTPRequestHandler):
                 400, {"error": 'send JSON like {"message": "welawa"}'})
             return
         self._send_json(200, {"reply": respond(message)})
+
+    def _whatsapp_webhook(self):
+        """POST /webhook/whatsapp - Meta delivers Dulanjan's
+        WhatsApp messages here.
+
+        No JARVIS_TOKEN (Meta cannot send it): trust comes from
+        the X-Hub-Signature-256 HMAC over the raw body, checked
+        before any JSON parsing. Fail closed when the app secret
+        is not configured. Ack 200 fast and answer in a thread -
+        the brain can take seconds and Meta retries slow webhooks
+        (message-ID dedupe in core/whatsapp.py covers retries).
+        Only Dulanjan's allowlisted number is ever answered.
+        """
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > _MAX_WEBHOOK:
+            self._send_json(413, {"error": "payload too large"})
+            return
+        raw = self.rfile.read(length)
+        if not whatsapp.app_secret():
+            self._send_json(503,
+                            {"error": "whatsapp not configured"})
+            return
+        signature = self.headers.get("X-Hub-Signature-256", "")
+        if not whatsapp.valid_signature(raw, signature):
+            self._send_json(403, {"error": "bad signature"})
+            return
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            self._send_json(400, {"error": "send JSON"})
+            return
+        threading.Thread(
+            target=whatsapp.process_payload,
+            args=(payload, respond), daemon=True).start()
+        self._send_json(200, {"status": "ok"})
 
     def _kali_agent(self, path):
         """Kali agent poll/result. Outbound-only from Sri Lanka:

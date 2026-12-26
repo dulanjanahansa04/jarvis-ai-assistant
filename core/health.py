@@ -136,6 +136,14 @@ def diagnose():
     except Exception as exc:  # noqa: BLE001
         report.append("Weather: PROBLEM - ayeth try karanna")
 
+    # WhatsApp door: configured or not, allowlist count only -
+    # never a token, secret, or phone number.
+    try:
+        from core import whatsapp
+        report.append(whatsapp.status())
+    except Exception:  # noqa: BLE001 - diagnose must not crash
+        report.append("WhatsApp: PROBLEM - balanna one")
+
     privacy = (
         "Privacy: no telemetry. Face/voice templates oyage phone "
         "browser ekema witharai, cloud ekata yanne na. Command "

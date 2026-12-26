@@ -479,6 +479,78 @@ boru kiyanne na.
 - Kinds: facebook_post, message, email witharai
 
 
+## 5j. WhatsApp door: WhatsApp athule idan JARVIS ekka katha karanna
+
+Rocky ekka WhatsApp eken katha karanawa wage JARVIS ekkath
+katha karanna puluwan wenna hadapu door eka meka. Eth JARVIS wa
+oyage personal WhatsApp account ekata danna Meta allow karanne
+na. E nisa JARVIS ta wenama WhatsApp number ekak thiyenawa
+(official WhatsApp Cloud API eken). Oya e number ekata message
+kalama JARVIS reply karanawa - web chat eke wage ekama JARVIS,
+ekama memory eka.
+
+Code eka ready: `GET/POST /webhook/whatsapp`. Dan one Meta
+paththen setup eka witharai. Rocky ta kiyanna, eya oyage
+approval eken me steps tika karala dei. Oyata thaniyama
+karannath puluwan:
+
+1. developers.facebook.com ekata gihin oyage Facebook account
+   eken login wela "My Apps" -> "Create App" -> nama "JARVIS"
+   dala, WhatsApp product eka add karanna (use case eka
+   "Connect with customers through WhatsApp").
+2. WhatsApp -> "API Setup" page eke Meta test number ekak
+   denawa. E page ekenma "Phone number ID" ekai temporary
+   access token ekai ganna puluwan. "To" thanata oyage WhatsApp
+   number eka add karanna (test number eken message karanna
+   puluwan add karapu numbers walata witharai; oyage phone ekata
+   ena code eka danna wei).
+3. App Settings -> Basic page eke "App Secret" eka thiyenawa.
+4. WhatsApp -> "Configuration" -> Webhook: Callback URL ekata
+   `https://jarvis-ai-assistant-4pst.onrender.com/webhook/whatsapp`
+   danna. Verify token ekata oya hithala hadana digu random
+   wachanayak danna. "Verify and save" obanna, itapasse
+   webhook field walin "messages" subscribe karanna.
+5. Render Environment page eke me variables tika danna
+   (values tika chat eke hari GitHub eke hari kawadawath danna
+   epa - Render settings wala witharai):
+   - `JARVIS_WHATSAPP_VERIFY_TOKEN` - step 4 eke dapu wachane
+   - `JARVIS_WHATSAPP_APP_SECRET` - step 3 eke App Secret eka
+   - `JARVIS_WHATSAPP_ACCESS_TOKEN` - step 2 eke access token eka
+   - `JARVIS_WHATSAPP_PHONE_NUMBER_ID` - step 2 eke Phone number ID eka
+   - `JARVIS_WHATSAPP_ALLOWLIST` - oyage WhatsApp number eka,
+     country code ekkama (udaharanayak: `9715XXXXXXXX` wage
+     digits witharak; numbers dekak nam comma ekakin wen karanna)
+   Itapasse Manual Deploy karanna.
+6. Test karanna: oyage WhatsApp eken JARVIS ge test number ekata
+   "welawa kiyada" kiyala message ekak danna. JARVIS reply
+   karanna one. Web chat eke "diagnose" kiuwamath WhatsApp
+   connect welada kiyala pennanawa.
+
+Wadagath tika, honest widiyata:
+
+- Reply yanne oyage allowlist number ekata witharai. Wena
+  kenek JARVIS ge number ekata message kaloth JARVIS mukuth
+  kiyanne na (silence). Allowlist eka his nam kawruth reply
+  ganne na.
+- Meta eken ena hama message ekakma App Secret eken signature
+  check karanawa. Signature eka waradi nam message eka reject.
+- Temporary access token eka paya 24kin expire wenawa - eka
+  test karanna witharai. Hamadama wada karanna nam Business
+  Settings wala System User kenek hadala permanent token ekak
+  ganna one (whatsapp_business_messaging permission ekka).
+- Test number eka nathuwa oyagema number ekak JARVIS ta denna
+  puluwan, eth e number eka danatamath personal WhatsApp eke
+  use karanawa nam ba (eka ain karanna wenawa). Business
+  verification ekath one wenna puluwan.
+- Oya message karapu paya 24 athulatha JARVIS reply karana eka
+  service conversation ekak. JARVIS thaniyama mulin message
+  yawanne na, marketing/template messages yawanneth na.
+  Meta pricing wenas wenna puluwan - salli yana deyak karanna
+  kalin Meta page eke balala confirm karaganna.
+- WhatsApp eken photo/voice thama ba - text witharai. Photo
+  balanna one nam web chat eke + button eka use karanna.
+
+
 ## 6. Self-healing (bug awoth)
 
 - Bug ekak awoth JARVIS crash wenne na; error eka
@@ -510,6 +582,7 @@ core/documents.py Stage 2 documents (permanent, download .txt/.md)
 core/actions.py   Stage 3 drafts (approve kaloth copy-ready, publish wenne na)
 core/version.py   JARVIS version eka (v1.3) - ekama aththa thana
 core/kali.py      Kali job queue (Dulanjan approve kaloth witharai run)
+core/whatsapp.py  WhatsApp door eka (Cloud API webhook, Dulanjan ta witharai reply)
 kali_agent.py     Lankawe Kali computer eke agent eka (outbound poll)
 core/weather.py   live weather (Open-Meteo + wttr.in fallback, keyless)
 core/search.py    internet search (keyless, JARVIS_SEARCH=off puluwan)

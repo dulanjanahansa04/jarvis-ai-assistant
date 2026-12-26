@@ -10,10 +10,11 @@ deploy (even a small fix), or the update-time answer goes stale
 """
 
 VERSION = "1.4"
-UPDATED = "2026-12-27 02:27 Asia/Dubai"
+UPDATED = "2026-12-27 03:35 Asia/Dubai"
 STAGES = (
     "Stage 1 tools (search/weather/time/memory/reminders/proposal)",
     "Stage 2 documents (hadala download karanna)",
     "Stage 3 approval actions (draft -> approve -> copy-ready)",
     "Kali agent queue (Lankawe computer eka connect unama)",
+    "WhatsApp door (Meta setup kalama WhatsApp eken katha karanna)",
 )

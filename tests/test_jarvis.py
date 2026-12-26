@@ -6,12 +6,15 @@ memory self-repair, voice fallbacks, and server token protection.
 No network, no API key and no model download needed.
 """
 
+import hashlib
+import hmac
 import json
 import os
 import pathlib
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 import urllib.error
@@ -29,12 +32,20 @@ os.environ.pop("JARVIS_API_KEY", None)
 # Tests never hit the real internet; search tests mock it.
 os.environ["JARVIS_SEARCH"] = "off"
 
+for _wa_key in ("JARVIS_WHATSAPP_VERIFY_TOKEN",
+                "JARVIS_WHATSAPP_APP_SECRET",
+                "JARVIS_WHATSAPP_ACCESS_TOKEN",
+                "JARVIS_WHATSAPP_PHONE_NUMBER_ID",
+                "JARVIS_WHATSAPP_ALLOWLIST",
+                "JARVIS_WHATSAPP_GRAPH_VERSION"):
+    os.environ.pop(_wa_key, None)
+
 from core import (actions, brain, clock, commands, documents,
                   health,
                   kali, language,
                   memory,
                   model, proposals, search, stt, tools, tts,
-                  version, weather)  # noqa: E402
+                  version, weather, whatsapp)  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
 from core.engine import respond  # noqa: E402
 
@@ -2505,8 +2516,8 @@ class TestVersionAndUpdateTime(unittest.TestCase):
 
     def test_updated_stamp_current_release(self):
         self.assertEqual(version.UPDATED,
-                         "2026-12-27 02:27 Asia/Dubai")
-        self.assertIn("02:27", handle(
+                         "2026-12-27 03:35 Asia/Dubai")
+        self.assertIn("03:35", handle(
             "Aluth update eka una welawa kiyada?"))
 
     def test_name_defaults_to_dulanjan(self):
@@ -2526,6 +2537,395 @@ class TestVersionAndUpdateTime(unittest.TestCase):
         self.assertIn("VERSION RULE", prompt)
         self.assertIn("JARVIS v1.4", prompt)
         self.assertIn("NEVER invent a different version", prompt)
+
+
+class TestWhatsAppWebhook(unittest.TestCase):
+    """WhatsApp Cloud API door (2026-12-27): Dulanjan talks to
+    JARVIS from WhatsApp. Meta cannot send JARVIS_TOKEN, so trust
+    is the X-Hub-Signature-256 HMAC + Dulanjan-only allowlist.
+    All values below are fake; no network is touched."""
+
+    _ENV = {
+        "JARVIS_WHATSAPP_VERIFY_TOKEN": "fake-verify-token",
+        "JARVIS_WHATSAPP_APP_SECRET": "fake-app-secret",
+        "JARVIS_WHATSAPP_ACCESS_TOKEN": "fake-access-token",
+        "JARVIS_WHATSAPP_PHONE_NUMBER_ID": "1234567890",
+        "JARVIS_WHATSAPP_ALLOWLIST": "+971 50 000 0001",
+    }
+    _DULANJAN = "971500000001"   # fake number, allowlisted above
+    _STRANGER = "947700000002"   # fake number, not allowlisted
+
+    def setUp(self):
+        self._saved = {key: os.environ.get(key) for key in self._ENV}
+        os.environ.update(self._ENV)
+        os.environ.pop("JARVIS_WHATSAPP_GRAPH_VERSION", None)
+        whatsapp._seen_ids.clear()
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        for key, value in self._saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        whatsapp._seen_ids.clear()
+
+    def _payload(self, text="welawa kiyada", sender=None,
+                 message_id="wamid.1", msg_type="text"):
+        message = {"from": sender or self._DULANJAN,
+                   "id": message_id, "type": msg_type}
+        if msg_type == "text":
+            message["text"] = {"body": text}
+        return {"object": "whatsapp_business_account", "entry": [{
+            "id": "0", "changes": [{"field": "messages", "value": {
+                "messaging_product": "whatsapp",
+                "metadata": {"phone_number_id": "1234567890"},
+                "messages": [message]}}]}]}
+
+    def _sign(self, raw, secret="fake-app-secret"):
+        digest = hmac.new(secret.encode("utf-8"), raw,
+                          hashlib.sha256).hexdigest()
+        return "sha256=" + digest
+
+    def test_verify_handshake(self):
+        status, body = whatsapp.verify_webhook({
+            "hub.mode": "subscribe",
+            "hub.verify_token": "fake-verify-token",
+            "hub.challenge": "123456789"})
+        self.assertEqual((status, body), (200, "123456789"))
+        for params in (
+                {"hub.mode": "subscribe",
+                 "hub.verify_token": "wrong",
+                 "hub.challenge": "123456789"},
+                {"hub.mode": "unsubscribe",
+                 "hub.verify_token": "fake-verify-token",
+                 "hub.challenge": "123456789"},
+                {}):
+            status, body = whatsapp.verify_webhook(params)
+            self.assertEqual(status, 403)
+            self.assertNotIn("123456789", body)
+
+    def test_verify_not_configured_fails_closed(self):
+        os.environ.pop("JARVIS_WHATSAPP_VERIFY_TOKEN")
+        status, _ = whatsapp.verify_webhook({
+            "hub.mode": "subscribe",
+            "hub.verify_token": "fake-verify-token",
+            "hub.challenge": "123456789"})
+        self.assertEqual(status, 503)
+
+    def test_signature_check(self):
+        raw = b'{"entry": []}'
+        self.assertTrue(
+            whatsapp.valid_signature(raw, self._sign(raw)))
+        self.assertFalse(whatsapp.valid_signature(
+            raw, self._sign(raw, secret="wrong-secret")))
+        self.assertFalse(whatsapp.valid_signature(
+            b'{"entry": [1]}', self._sign(raw)))
+        for header in ("", None, "sha1=abc", "sha256=xyz",
+                       "sha256=" + "0" * 64):
+            self.assertFalse(
+                whatsapp.valid_signature(raw, header), header)
+
+    def test_signature_no_secret_fails_closed(self):
+        raw = b'{"entry": []}'
+        header = self._sign(raw)
+        os.environ.pop("JARVIS_WHATSAPP_APP_SECRET")
+        self.assertFalse(whatsapp.valid_signature(raw, header))
+
+    def test_allowlist_normalizes_and_fails_closed(self):
+        self.assertTrue(whatsapp.is_allowed(self._DULANJAN))
+        self.assertTrue(whatsapp.is_allowed("+971500000001"))
+        self.assertTrue(whatsapp.is_allowed("00971500000001"))
+        self.assertFalse(whatsapp.is_allowed(self._STRANGER))
+        self.assertFalse(whatsapp.is_allowed(""))
+        os.environ["JARVIS_WHATSAPP_ALLOWLIST"] = ""
+        self.assertFalse(whatsapp.is_allowed(self._DULANJAN))
+        os.environ["JARVIS_WHATSAPP_ALLOWLIST"] = \
+            "947700000002, 971500000001"
+        self.assertTrue(whatsapp.is_allowed(self._STRANGER))
+        self.assertTrue(whatsapp.is_allowed(self._DULANJAN))
+
+    def test_parse_messages_ignores_statuses_and_junk(self):
+        payload = self._payload()
+        value = payload["entry"][0]["changes"][0]["value"]
+        value["statuses"] = [{"id": "wamid.0", "status": "read",
+                              "recipient_id": self._DULANJAN}]
+        messages = whatsapp.parse_messages(payload)
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0]["text"], "welawa kiyada")
+        self.assertEqual(messages[0]["from"], self._DULANJAN)
+        for junk in (None, [], {}, {"entry": "x"},
+                     {"entry": [{"changes": [{"value": {
+                         "statuses": [{"status": "sent"}]}}]}]}):
+            self.assertEqual(whatsapp.parse_messages(junk), [])
+
+    def test_process_allowed_message_replies(self):
+        sent = []
+        summary = whatsapp.process_payload(
+            self._payload(),
+            responder=lambda text: "Dan welawa Dubai wala 3:30 AM.",
+            sender=lambda to, body: sent.append((to, body)))
+        self.assertEqual(summary["replied"], 1)
+        self.assertEqual(sent, [(self._DULANJAN,
+                                 "Dan welawa Dubai wala 3:30 AM.")])
+
+    def test_process_stranger_gets_silence(self):
+        calls = []
+        summary = whatsapp.process_payload(
+            self._payload(sender=self._STRANGER),
+            responder=lambda text: calls.append(text) or "reply",
+            sender=lambda to, body: calls.append((to, body)))
+        self.assertEqual(summary["ignored"], 1)
+        self.assertEqual(summary["replied"], 0)
+        self.assertEqual(calls, [])
+
+    def test_process_duplicate_retry_not_answered_twice(self):
+        sent = []
+        for _ in range(2):
+            summary = whatsapp.process_payload(
+                self._payload(message_id="wamid.retry"),
+                responder=lambda text: "reply",
+                sender=lambda to, body: sent.append(body))
+        self.assertEqual(summary["duplicates"], 1)
+        self.assertEqual(len(sent), 1)
+
+    def test_process_non_text_honest_reply(self):
+        sent = []
+        summary = whatsapp.process_payload(
+            self._payload(msg_type="image"),
+            responder=lambda text: "should not be called",
+            sender=lambda to, body: sent.append(body))
+        self.assertEqual(summary["replied"], 1)
+        self.assertIn("photo/voice balanna ba", sent[0])
+
+    def test_process_send_failure_counted_not_raised(self):
+        def broken(to, body):
+            raise whatsapp.WhatsAppSendError("status 401")
+        summary = whatsapp.process_payload(
+            self._payload(), responder=lambda text: "reply",
+            sender=broken)
+        self.assertEqual(summary["failed"], 1)
+        self.assertEqual(summary["replied"], 0)
+
+    def test_send_text_graph_payload(self):
+        captured = {}
+
+        class FakeResponse:
+            def read(self):
+                return b'{"messages": [{"id": "wamid.out"}]}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            captured["headers"] = dict(request.header_items())
+            captured["body"] = json.loads(
+                request.data.decode("utf-8"))
+            captured["timeout"] = timeout
+            return FakeResponse()
+
+        with mock.patch.object(whatsapp.urllib.request, "urlopen",
+                               fake_urlopen):
+            sent = whatsapp.send_text("+971 50 000 0001", "Ayubowan")
+        self.assertEqual(sent, 1)
+        self.assertEqual(
+            captured["url"],
+            "https://graph.facebook.com/v23.0/1234567890/messages")
+        self.assertEqual(captured["headers"]["Authorization"],
+                         "Bearer fake-access-token")
+        self.assertEqual(captured["body"]["messaging_product"],
+                         "whatsapp")
+        self.assertEqual(captured["body"]["to"], self._DULANJAN)
+        self.assertEqual(captured["body"]["type"], "text")
+        self.assertEqual(captured["body"]["text"]["body"], "Ayubowan")
+
+    def test_send_text_chunks_long_reply(self):
+        bodies = []
+
+        class FakeResponse:
+            def read(self):
+                return b"{}"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=None):
+            bodies.append(json.loads(
+                request.data.decode("utf-8"))["text"]["body"])
+            return FakeResponse()
+
+        with mock.patch.object(whatsapp.urllib.request, "urlopen",
+                               fake_urlopen):
+            sent = whatsapp.send_text(self._DULANJAN, "a " * 3000)
+        self.assertEqual(sent, 2)
+        self.assertTrue(all(len(body) <= 4000 for body in bodies))
+
+    def test_send_text_not_configured_names_var_no_secret(self):
+        os.environ.pop("JARVIS_WHATSAPP_ACCESS_TOKEN")
+        with self.assertRaises(
+                whatsapp.WhatsAppNotConfigured) as ctx:
+            whatsapp.send_text(self._DULANJAN, "hi")
+        self.assertIn("JARVIS_WHATSAPP_ACCESS_TOKEN", str(ctx.exception))
+        self.assertNotIn("fake-access-token", str(ctx.exception))
+
+    def test_send_text_http_error_status_only_no_secret(self):
+        error = urllib.error.HTTPError(
+            "https://graph.facebook.com", 401, "unauthorized",
+            hdrs=None, fp=None)
+        with mock.patch.object(whatsapp.urllib.request, "urlopen",
+                               side_effect=error):
+            with self.assertRaises(
+                    whatsapp.WhatsAppSendError) as ctx:
+                whatsapp.send_text(self._DULANJAN, "hi")
+        self.assertIn("401", str(ctx.exception))
+        self.assertNotIn("fake-access-token", str(ctx.exception))
+
+    def test_status_never_shows_secrets_or_numbers(self):
+        line = whatsapp.status()
+        self.assertIn("connect wela", line)
+        self.assertIn("allowlist numbers: 1", line)
+        for secret in ("fake-verify-token", "fake-app-secret",
+                       "fake-access-token", "1234567890",
+                       self._DULANJAN):
+            self.assertNotIn(secret, line)
+        os.environ.pop("JARVIS_WHATSAPP_APP_SECRET")
+        self.assertIn("thama connect karala na", whatsapp.status())
+        self.assertIn("app secret", whatsapp.status())
+
+
+class TestWhatsAppServerEndpoint(unittest.TestCase):
+    """The /webhook/whatsapp door on the real HTTP server:
+    signature trust instead of JARVIS_TOKEN, fast 200 ack,
+    reply sent only to Dulanjan's allowlisted number."""
+
+    @classmethod
+    def setUpClass(cls):
+        import server as server_module
+        cls.module = server_module
+        cls._saved = {}
+        env = dict(TestWhatsAppWebhook._ENV)
+        # JARVIS_TOKEN set on purpose: the webhook must work
+        # without it (Meta cannot send it), signature only.
+        env["JARVIS_TOKEN"] = "test-token-123"
+        for key, value in env.items():
+            cls._saved[key] = os.environ.get(key)
+            os.environ[key] = value
+        cls.httpd = server_module.make_server("127.0.0.1", 0)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(
+            target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        for key, value in cls._saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def setUp(self):
+        whatsapp._seen_ids.clear()
+        self.addCleanup(whatsapp._seen_ids.clear)
+
+    def _get(self, path):
+        try:
+            with urllib.request.urlopen(
+                    "http://127.0.0.1:%d%s" % (self.port, path),
+                    timeout=5) as response:
+                return response.status, response.read().decode()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode()
+
+    def _post(self, payload, sign=True, secret="fake-app-secret"):
+        raw = json.dumps(payload).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if sign:
+            digest = hmac.new(secret.encode("utf-8"), raw,
+                              hashlib.sha256).hexdigest()
+            headers["X-Hub-Signature-256"] = "sha256=" + digest
+        request = urllib.request.Request(
+            "http://127.0.0.1:%d/webhook/whatsapp" % self.port,
+            data=raw, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as r:
+                return r.status, json.loads(r.read().decode())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read().decode())
+
+    def _payload(self, sender, message_id):
+        return TestWhatsAppWebhook()._payload(
+            sender=sender, message_id=message_id)
+
+    def test_get_verify_challenge(self):
+        status, body = self._get(
+            "/webhook/whatsapp?hub.mode=subscribe"
+            "&hub.verify_token=fake-verify-token"
+            "&hub.challenge=987654321")
+        self.assertEqual((status, body), (200, "987654321"))
+        status, body = self._get(
+            "/webhook/whatsapp?hub.mode=subscribe"
+            "&hub.verify_token=wrong&hub.challenge=987654321")
+        self.assertEqual(status, 403)
+        self.assertNotIn("987654321", body)
+
+    def test_post_bad_signature_refused_no_reply(self):
+        with mock.patch.object(whatsapp, "send_text") as send:
+            status, _ = self._post(
+                self._payload(TestWhatsAppWebhook._DULANJAN,
+                              "wamid.bad"),
+                secret="wrong-secret")
+            status2, _ = self._post(
+                self._payload(TestWhatsAppWebhook._DULANJAN,
+                              "wamid.unsigned"),
+                sign=False)
+        self.assertEqual(status, 403)
+        self.assertEqual(status2, 403)
+        send.assert_not_called()
+
+    def test_post_no_app_secret_refused(self):
+        saved = os.environ.pop("JARVIS_WHATSAPP_APP_SECRET")
+        try:
+            with mock.patch.object(whatsapp, "send_text") as send:
+                status, _ = self._post(
+                    self._payload(TestWhatsAppWebhook._DULANJAN,
+                                  "wamid.nosecret"))
+        finally:
+            os.environ["JARVIS_WHATSAPP_APP_SECRET"] = saved
+        self.assertEqual(status, 503)
+        send.assert_not_called()
+
+    def test_post_allowed_message_acks_and_replies(self):
+        with mock.patch.object(whatsapp, "send_text") as send:
+            status, data = self._post(
+                self._payload(TestWhatsAppWebhook._DULANJAN,
+                              "wamid.ok"))
+            self.assertEqual(status, 200)
+            self.assertEqual(data["status"], "ok")
+            deadline = time.time() + 5
+            while not send.called and time.time() < deadline:
+                time.sleep(0.05)
+        send.assert_called_once()
+        to, reply = send.call_args[0]
+        self.assertEqual(to, TestWhatsAppWebhook._DULANJAN)
+        self.assertIn("Dan welawa Dubai wala", reply)
+
+    def test_post_stranger_acks_but_no_reply(self):
+        with mock.patch.object(whatsapp, "send_text") as send:
+            status, _ = self._post(
+                self._payload(TestWhatsAppWebhook._STRANGER,
+                              "wamid.stranger"))
+            self.assertEqual(status, 200)
+            time.sleep(0.5)  # give the worker thread its chance
+        send.assert_not_called()
 
 
 if __name__ == "__main__":
