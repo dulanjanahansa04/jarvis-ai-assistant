@@ -24,6 +24,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from core import proposals
 from core.engine import respond
 from core.stt import SpeechUnavailable, transcribe_bytes
 
@@ -59,7 +60,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802 - http.server naming
         path = self.path.split("?")[0]
-        if path == "/health":
+        if path == "/api/proposals":
+            # Proposal cards for Dulanjan's approval (token required
+            # whenever JARVIS_TOKEN is set, same as chat).
+            if not self._authorized():
+                self._send_json(401,
+                                {"error": "unauthorized - token one"})
+                return
+            items = [proposals.public_view(p)
+                     for p in proposals.all_proposals()]
+            items.sort(key=lambda p: (p["status"] != "pending",
+                                      -(p["id"] or 0)))
+            self._send_json(200, {"proposals": items})
+        elif path == "/health":
             self._send_json(200, {"status": "ok", "service": "jarvis"})
         elif path in {"/", "/index.html"}:
             page = Path(__file__).resolve().parent / "web" / "index.html"
@@ -79,11 +92,31 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 - http.server naming
         path = self.path.split("?")[0]
-        if path not in {"/command", "/api/chat", "/api/transcribe"}:
+        # Dulanjan's approval buttons: /api/proposals/<id>/approve|reject
+        parts = path.strip("/").split("/")
+        is_proposal_action = (
+            len(parts) == 4 and parts[0] == "api"
+            and parts[1] == "proposals" and parts[2].isdigit()
+            and parts[3] in {"approve", "reject"})
+        if path not in {"/command", "/api/chat", "/api/transcribe"} \
+                and not is_proposal_action:
             self._send_json(404, {"error": "not found"})
             return
         if not self._authorized():
             self._send_json(401, {"error": "unauthorized - token one"})
+            return
+        if is_proposal_action:
+            proposal_id = int(parts[2])
+            if parts[3] == "approve":
+                reply = proposals.approve_proposal(proposal_id)
+            else:
+                reply = proposals.reject_proposal(proposal_id)
+            proposal = proposals.get_proposal(proposal_id)
+            self._send_json(200, {
+                "reply": reply,
+                "proposal": (proposals.public_view(proposal)
+                             if proposal else None),
+            })
             return
         if path == "/api/transcribe":
             self._transcribe()

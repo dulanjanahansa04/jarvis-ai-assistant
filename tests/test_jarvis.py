@@ -29,7 +29,7 @@ os.environ.pop("JARVIS_API_KEY", None)
 os.environ["JARVIS_SEARCH"] = "off"
 
 from core import (brain, clock, commands, health, language, memory,
-                  model, search, stt, tts)  # noqa: E402
+                  model, proposals, search, stt, tts)  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
 from core.engine import respond  # noqa: E402
 
@@ -846,6 +846,226 @@ class TestApiBrainAndHistory(unittest.TestCase):
         self.assertIn("History:", report)
         self.assertIn("Free API brain eka ON", report)
         self.assertIn("gpt-oss-120b", report)
+
+
+class TestSelfUpdateProposals(unittest.TestCase):
+    """JARVIS proposes code changes; Dulanjan approves (mocked GH).
+
+    His rule: like a post upload, JARVIS must ask permission first
+    and he reviews before anything is applied.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="jarvis-proposal-test-")
+        env = mock.patch.dict(os.environ, {
+            "JARVIS_DATA_DIR": self.tmp,
+            "JARVIS_SEARCH": "off",
+            "DATABASE_URL": "",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        for key in ("JARVIS_MODEL", "JARVIS_API_KEY",
+                    "JARVIS_GITHUB_TOKEN", "JARVIS_GITHUB_REPO"):
+            os.environ.pop(key, None)
+        model._cache.clear()
+        self.addCleanup(model._cache.clear)
+
+    def _make(self, title="Photo tool eka"):
+        return proposals.create_proposal(
+            title, "Photo hadanna puluwan tool ekak.",
+            [{"path": "core/photo.py",
+              "content": '"""Photo tool."""\n\n\ndef make():\n'
+                         '    return "photo"\n'}],
+            risks="Internet one.", request="photo tool ekak add karanna")
+
+    def test_create_store_list_and_summary(self):
+        proposal = self._make()
+        self.assertEqual(proposal["status"], "pending")
+        self.assertEqual(len(proposals.pending_proposals()), 1)
+        # Stored in permanent memory document, survives reload.
+        self.assertEqual(proposals.get_proposal(1)["title"],
+                         "Photo tool eka")
+        summary = proposals.summary_text(proposal)
+        self.assertIn("Proposal #1", summary)
+        self.assertIn("core/photo.py", summary)
+        self.assertIn("mukuth apply kale na", summary)
+        self.assertIn("allow karanna", summary)
+        listing = handle("proposals balanna")
+        self.assertIn("#1 [pending] Photo tool eka", listing)
+
+    def test_validation_rejects_unsafe_proposals(self):
+        bad = [
+            # syntax error
+            [{"path": "core/x.py", "content": "def broken(:\n"}],
+            # outside allowlist
+            [{"path": ".env", "content": "SECRET=1\n"}],
+            [{"path": "Dockerfile", "content": "FROM python\n"}],
+            [{"path": "server.py", "content": "x = 1\n"}],
+            [{"path": "../core/x.py", "content": "x = 1\n"}],
+            # the approval gate itself
+            [{"path": "core/proposals.py", "content": "x = 1\n"}],
+            # secret-looking content
+            [{"path": "core/x.py",
+              "content": "JARVIS_API_KEY = 'abcd1234efgh5678'\n"}],
+            [{"path": "core/x.py",
+              "content": "TOKEN = 'ghp_1234567890abcdefghij'\n"}],
+        ]
+        for files in bad:
+            with self.assertRaises(proposals.ProposalError):
+                proposals.create_proposal("t", "e", files)
+        self.assertEqual(proposals.all_proposals(), [])
+
+    def test_approve_without_token_waits(self):
+        self._make()
+        reply = handle("proposal 1 allow karanna")
+        self.assertIn("approve kala", reply)
+        self.assertIn("JARVIS_GITHUB_TOKEN", reply)
+        self.assertIn("apply une na", reply)
+        self.assertEqual(proposals.get_proposal(1)["status"],
+                         "approved_awaiting_token")
+
+    def test_approve_with_token_commits_to_github(self):
+        self._make()
+        handle("proposal 1 allow karanna")  # awaiting token first
+        os.environ["JARVIS_GITHUB_TOKEN"] = "test-gh-token"
+        calls = []
+
+        def fake_github(request, timeout=None):
+            url, method = request.full_url, request.get_method()
+            calls.append((method, url,
+                          request.headers.get("Authorization")))
+            if url.endswith("/git/ref/heads/main") and \
+                    method == "GET":
+                return _FakeApiResponse(
+                    {"object": {"sha": "prev1234567"}})
+            if "/git/commits/prev" in url:
+                return _FakeApiResponse({"tree": {"sha": "tree1"}})
+            if url.endswith("/git/blobs"):
+                return _FakeApiResponse({"sha": "blob1"})
+            if url.endswith("/git/trees"):
+                body = json.loads(request.data.decode("utf-8"))
+                self.assertEqual(body["base_tree"], "tree1")
+                self.assertEqual(body["tree"][0]["path"],
+                                 "core/photo.py")
+                return _FakeApiResponse({"sha": "tree2"})
+            if url.endswith("/git/commits"):
+                body = json.loads(request.data.decode("utf-8"))
+                self.assertEqual(body["parents"], ["prev1234567"])
+                self.assertIn("Approved by Dulanjan", body["message"])
+                return _FakeApiResponse({"sha": "newcommit123"})
+            if method == "PATCH":
+                return _FakeApiResponse({"object": {"sha": "x"}})
+            raise AssertionError("unexpected " + method + " " + url)
+
+        with mock.patch("core.proposals.urllib.request.urlopen",
+                        side_effect=fake_github):
+            reply = handle("proposal 1 allow karanna")
+        self.assertIn("apply kala", reply)
+        self.assertIn("newcomm", reply)  # short SHA shown
+        self.assertIn("rollback", reply)
+        saved = proposals.get_proposal(1)
+        self.assertEqual(saved["status"], "applied")
+        self.assertEqual(saved["commit_sha"], "newcommit123")
+        self.assertEqual(saved["previous_sha"], "prev1234567")
+        self.assertTrue(all(
+            auth == "Bearer test-gh-token"
+            for _, _, auth in calls))
+        self.assertTrue(all(
+            "dulanjanahansa04/jarvis-ai-assistant" in url
+            for _, url, _ in calls))
+
+    def test_reject_flow_and_chat_commands(self):
+        self._make()
+        reply = handle("proposal 1 epa")
+        self.assertIn("reject kala", reply)
+        self.assertEqual(proposals.get_proposal(1)["status"],
+                         "rejected")
+        self.assertEqual(proposals.pending_proposals(), [])
+        self.assertIn("proposal ekak na",
+                      handle("proposal 99 allow karanna"))
+
+    def test_feature_request_generates_pending_proposal(self):
+        os.environ["JARVIS_MODEL"] = "api"
+        os.environ["JARVIS_API_KEY"] = "test-key-not-real"
+        model._cache.clear()
+        brain_reply = json.dumps({
+            "title": "Photo hadana tool eka",
+            "explanation": "Photo ekak hadanna puluwan wenawa.",
+            "risks": "Free limit thiyenawa.",
+            "files": [{"path": "core/photo.py",
+                       "content": '"""Photo."""\n'}],
+        })
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["payload"] = json.loads(
+                request.data.decode("utf-8"))
+            return _FakeApiResponse(
+                {"choices": [{"message": {"content": brain_reply}}]})
+
+        with mock.patch("core.models.api.urllib.request.urlopen",
+                        side_effect=fake_urlopen):
+            reply = handle("photo tool ekak add karanna")
+        self.assertIn("Proposal #1 haduwa", reply)
+        self.assertIn("mukuth apply kale na", reply)
+        saved = proposals.get_proposal(1)
+        self.assertEqual(saved["status"], "pending")
+        self.assertEqual(saved["request"],
+                         "photo tool ekak add karanna")
+        system = captured["payload"]["messages"][0]["content"]
+        self.assertIn("ONLY one JSON object", system)
+        self.assertIn("NEVER core/proposals.py", system)
+        self.assertEqual(captured["payload"]["max_tokens"], 8000)
+
+    def test_feature_request_without_api_explains(self):
+        reply = handle("photo tool ekak add karanna")
+        self.assertIn("Proposal eka hadanna bari una", reply)
+        self.assertIn("API brain", reply)
+        self.assertEqual(proposals.all_proposals(), [])
+
+    def test_server_proposal_endpoints_require_token(self):
+        import server as server_module
+        self._make()
+        os.environ["JARVIS_TOKEN"] = "test-token-123"
+        httpd = server_module.make_server("127.0.0.1", 0)
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever,
+                                  daemon=True)
+        thread.start()
+        self.addCleanup(httpd.shutdown)
+        self.addCleanup(lambda: os.environ.pop("JARVIS_TOKEN", None))
+
+        def call(path, method="GET", token=None):
+            headers = {}
+            if token:
+                headers["Authorization"] = "Bearer " + token
+            request = urllib.request.Request(
+                "http://127.0.0.1:%d%s" % (port, path),
+                data=b"{}" if method == "POST" else None,
+                headers=headers, method=method)
+            try:
+                with urllib.request.urlopen(request,
+                                            timeout=5) as response:
+                    return response.status, json.loads(
+                        response.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                return exc.code, json.loads(
+                    exc.read().decode("utf-8"))
+
+        status, _ = call("/api/proposals")
+        self.assertEqual(status, 401)
+        status, data = call("/api/proposals", token="test-token-123")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["proposals"][0]["status"], "pending")
+        self.assertEqual(data["proposals"][0]["files"][0]["path"],
+                         "core/photo.py")
+        status, _ = call("/api/proposals/1/reject", method="POST")
+        self.assertEqual(status, 401)
+        status, data = call("/api/proposals/1/reject", method="POST",
+                            token="test-token-123")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["proposal"]["status"], "rejected")
+        self.assertIn("reject kala", data["reply"])
 
 
 if __name__ == "__main__":

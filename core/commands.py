@@ -9,7 +9,8 @@ import re
 import socket
 import webbrowser
 
-from core import brain, clock, health, language, memory, model, search
+from core import (brain, clock, health, language, memory, model,
+                  proposals, search)
 
 SITES = {
     "google": "https://www.google.com",
@@ -32,6 +33,9 @@ HELP = {
   හොයන්න: <දෙය>           - internet එකෙන් හොයලා කියන්න
   history බලන්න           - කලින් කතා කරපු දේවල් බලන්න
   history මකන්න           - කතා history එක මකන්න
+  proposals බලන්න         - code proposals බලන්න
+  proposal <අංකය> allow karanna - proposal එක approve කරන්න
+  proposal <අංකය> epa     - proposal එක reject කරන්න
   සටහන <text>             - සටහනක් දාන්න
   සටහන්                    - සටහන් බලන්න
   මතක් කරන්න <text>       - reminder එකක් දාන්න
@@ -57,6 +61,9 @@ HELP = {
   hoyanna: <deya>          - internet eken hoyala kiyanna
   history balanna          - kalin katha karapu dewal balanna
   history makanna          - katha history eka makanna
+  proposals balanna        - code proposals balanna
+  proposal <ankaya> allow karanna - proposal eka approve karanna
+  proposal <ankaya> epa    - proposal eka reject karanna
   satahana <text>          - satahanak danna
   satahan                  - satahan balanna
   mathak karanna <text>    - reminder ekak danna
@@ -88,6 +95,9 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   search: <thing>          - look it up on the internet and tell you
   history                  - see our past conversation
   clear history            - erase conversation history
+  proposals                - see code proposals awaiting approval
+  proposal <number> allow karanna - approve a proposal
+  proposal <number> epa    - reject a proposal
   status                   - check if internet is available
   diagnose                 - self-check and safe auto-repair
   model                    - which AI model is plugged in
@@ -310,6 +320,71 @@ _QUESTION_WORDS = (
 )
 
 
+def _proposals_list_reply(lang):
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    items = proposals.all_proposals()
+    if not items:
+        return pick(
+            "Proposals මුකුත් නැහැ. අලුත් feature එකක් ඕනේ නම් "
+            "කියන්න, මම proposal එකක් හදලා ඔබේ approval එකට "
+            "පෙන්නන්නම්.",
+            "Proposals mukuth na. Aluth feature ekak one nam "
+            "kiyanna, mama proposal ekak hadala oyage approval "
+            "ekata pennannam.",
+            "No proposals yet. Ask for a new feature and I'll "
+            "create a proposal for your approval.")
+    header = pick("Code proposals:\n", "Code proposals:\n",
+                  "Code proposals:\n")
+    lines = []
+    for item in items[-10:]:
+        lines.append("#%d [%s] %s" % (item.get("id"),
+                                      item.get("status"),
+                                      item.get("title", "")))
+    footer = pick(
+        "\nPending එකක් බලන්න page එකේ card එක බලන්න, නැත්නම් "
+        "'proposal <අංකය> allow karanna' / 'proposal <අංකය> epa' "
+        "කියන්න.",
+        "\nPending ekak balanna page eke card eka balanna, "
+        "nathnam 'proposal <ankaya> allow karanna' / 'proposal "
+        "<ankaya> epa' kiyanna.",
+        "\nReview pending ones on the page card, or say 'proposal "
+        "<number> allow karanna' / 'proposal <number> epa'.")
+    return header + "\n".join(lines) + footer
+
+
+_FEATURE_PATTERNS = (
+    # "photo tool ekak add karanna", "tool ekak add karaganna"
+    r"\b(tool|feature|option|function)\b.*\b(add|දාන්න|එකතු)",
+    r"\b(add|දාන්න)\b.*\b(tool|feature|option|function)\b",
+    # "photo hadanna puluwan widiyata hadanna / puluwan wenna hadanna"
+    r"puluwan (widiyata|wenna) hadanna",
+    r"පුළුවන් (විදියට|වෙන්න) හදන්න",
+    # "oyage code eka update karanna", "code eka oyama hadaganna"
+    r"code eka.*(update|hadaganna|wenas karanna)",
+    r"(oyama|thaniyama).*(add karaganna|hadaganna|update karaganna)",
+    r"ඔයාගේ code එක.*(update|හදාගන්න|වෙනස්)",
+    # English
+    r"\badd (a |an |the )?.*(tool|feature|option)\b",
+    r"\bupdate your (own )?code\b",
+)
+
+
+def _is_feature_request(lower):
+    return any(re.search(p, lower) for p in _FEATURE_PATTERNS)
+
+
+def _feature_request_reply(lang, request):
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    try:
+        proposal = proposals.generate_proposal(request, lang)
+    except proposals.ProposalError as exc:
+        return pick(
+            "Proposal එක හදන්න බැරි වුණා: %s" % exc,
+            "Proposal eka hadanna bari una: %s" % exc,
+            "Could not create the proposal: %s" % exc)
+    return proposals.summary_text(proposal, lang)
+
+
 def _looks_like_question(text):
     lower = text.strip().lower()
     if lower.endswith("?"):
@@ -465,6 +540,37 @@ def handle(command):
             "කලින් කතා කළේ", "කලින් කතා කරපු",
             "අපි කතා කළේ", "අන්තිමට කතා කළේ")):
         return _history_recall_reply(lang)
+
+    # --- self-update proposals: JARVIS proposes, Dulanjan approves ---
+    if lower in {"proposals", "proposals balanna",
+                 "proposal balanna", "proposals බලන්න",
+                 "show proposals", "pending proposals"}:
+        return _proposals_list_reply(lang)
+    match = re.match(
+        r"proposal\s+(\d+)\s+(?:allow karanna|allow|approve|"
+        r"approve karanna|hari|ow|අනුමත කරන්න)$", lower)
+    if match:
+        return proposals.approve_proposal(int(match.group(1)), lang)
+    match = re.match(
+        r"proposal\s+(\d+)\s+(?:epa|reject|reject karanna|"
+        r"cancel karanna|එපා)$", lower)
+    if match:
+        return proposals.reject_proposal(int(match.group(1)), lang)
+    match = re.match(r"proposal\s+(\d+)\s+(?:balanna|බලන්න)?$", lower)
+    if match:
+        proposal = proposals.get_proposal(int(match.group(1)))
+        if proposal is None:
+            return pick("ඒ අංකයේ proposal එකක් නැහැ.",
+                        "E ankaye proposal ekak na.",
+                        "There is no proposal with that number.")
+        return proposals.summary_text(proposal, lang) + \
+            "\nStatus: %s" % proposal.get("status")
+    match = re.match(
+        r"(?:proposal ekak hadanna|proposal hadanna|"
+        r"make a proposal|proposal එකක් හදන්න)"
+        r"\s*[:\-]?\s*(.+)$", text, re.IGNORECASE | re.DOTALL)
+    if match:
+        return _feature_request_reply(lang, match.group(1).strip())
 
     # --- learned answers: what Dulanjan taught beats guessing ---
     learned = memory.find_learned(text)
@@ -730,6 +836,12 @@ def handle(command):
     if ("udaw" in lower or "උදව්" in lower) and "puluwanda" not in lower \
             and "පුළුවන්ද" not in lower:
         return HELP[lang]
+
+    # --- feature/tool request: proposal + Dulanjan's approval ---
+    # Never applied directly. The API brain writes a proposal card;
+    # Dulanjan reviews and approves/rejects (page buttons or chat).
+    if _is_feature_request(lower):
+        return _feature_request_reply(lang, text)
 
     # --- conversation routing ---
     # Order: known commands + taught answers (above) always win,

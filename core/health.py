@@ -112,6 +112,19 @@ def diagnose():
     except Exception as exc:  # noqa: BLE001
         report.append("Voice: PROBLEM (%s) - text still works" % exc)
 
+    # Self-update proposals: pending count + GitHub token presence
+    # (never the token value).
+    try:
+        from core import proposals
+        report.append(
+            "Proposals: %d pending (approve kaloth witharai code "
+            "wenas wenne); GitHub token: %s"
+            % (len(proposals.pending_proposals()),
+               "set karala thiyenawa" if proposals.github_token()
+               else "set karala na (approve kalath apply wenne na)"))
+    except Exception as exc:  # noqa: BLE001
+        report.append("Proposals: PROBLEM (%s)" % exc)
+
     root = Path(__file__).resolve().parent.parent
     for rel in ("app.py", "server.py", "core/engine.py",
                 "core/commands.py", "core/brain.py", "core/model.py",

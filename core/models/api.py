@@ -109,6 +109,16 @@ class ApiModel(ModelAdapter):
                 % (self._model_name(), self._base()))
 
     def generate(self, text, lang):
+        return self.generate_raw(build_messages(text, lang),
+                                 max_tokens=800, lang=lang)
+
+    def generate_raw(self, messages, max_tokens=800,
+                     lang="singlish"):
+        """One completion for caller-built messages (proposals).
+
+        Same key/error handling as chat; raises ModelUnavailable
+        with a message in the user's language on any failure.
+        """
         key = self._key()
         if not key:
             unavailable(
@@ -124,8 +134,8 @@ class ApiModel(ModelAdapter):
             )
         payload = {
             "model": self._model_name(),
-            "messages": build_messages(text, lang),
-            "max_tokens": 800,
+            "messages": messages,
+            "max_tokens": max_tokens,
             "temperature": 0.7,
         }
         if self._model_name().startswith("openai/gpt-oss"):

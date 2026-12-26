@@ -291,6 +291,64 @@ Wadagath tika:
   gath dewal, katha history okkoma ehemama thiyenawa;
   `api kalin katha kale mokakda` ahala balanna puluwan.
 
+## 5e. Self-update: JARVIS propose karanawa, oya approve karanawa
+
+JARVIS ta thaniyama code eka wenas karanna ba. Post ekak upload
+karanna kalin permission illana wage, aluth feature ekak one
+unoth JARVIS **proposal** ekak hadala oyata pennanawa. Oya balala
+allow kaloth witharai code eka wenas wenne.
+
+Widiya:
+
+1. JARVIS ta kiyanna: `photo tool ekak add karanna` wage.
+2. API brain eka proposal ekak hadanawa: title eka, Singlish
+   wistharaya, risks, wenas wena files tika. **Mukuth apply
+   wenne na** - proposal eka permanent memory eke pending widihata
+   save wenawa.
+3. JARVIS page eke proposal card ekak pennanawa. Files wala code
+   ekath balanna puluwan. **✅ Approve** ho **❌ Reject** obanna.
+   Chat ekenuth puluwan: `proposals balanna`,
+   `proposal 1 allow karanna`, `proposal 1 epa`.
+4. Approve kalama, GitHub token eka set karala thiyenawa nam,
+   wenas kama GitHub `main` ekata commit wenawa, Render eka auto
+   deploy wenawa. Kalin commit ekath record wenawa, awulak unoth
+   rollback karanna puluwan.
+
+GitHub token eka hadana widiya (Dulanjan ma karanna one, $0):
+
+1. **github.com** > oyage profile photo eka > **Settings** >
+   **Developer settings** > **Personal access tokens** >
+   **Fine-grained tokens** > **Generate new token**.
+2. Nama: `jarvis-self-update`. Expiration ekak danna (masa 3k
+   wage).
+3. **Repository access**: **Only select repositories** >
+   `dulanjanahansa04/jarvis-ai-assistant` witharak select karanna.
+4. **Permissions** > **Repository permissions** > **Contents**:
+   **Read and write** danna. Wena mukuth denna epa.
+5. **Generate token** obala token eka copy karanna (ekaparak
+   witharai pennanne).
+6. **Render** > JARVIS service eka > **Environment** >
+   `JARVIS_GITHUB_TOKEN` = copy karapu token eka dala **Save**
+   karanna. Ita passe proposal eka ayeth approve karanna.
+
+Wadagath tika:
+
+- Token eka **kawadawath chat ekaka, code eke, GitHub eke danna
+  epa** - Render Environment ekata witharak danna. Token eka
+  jarvis repo ekata witharak wada karana nisa, leak unath wena
+  deyakta yanna ba; eth leak una kiyala hithenawa nam GitHub
+  eken token eka delete karala aluth ekak hadanna.
+- Token eka set karala nathnam approve kalath code eka apply
+  wenne na; proposal eka "approved, token eka balan innawa"
+  widihata save wenawa.
+- Proposal walin wenas karanna puluwan `core/`, `web/`, `tests/`
+  saha `README.md` witharai. `.env`, secrets, `Dockerfile`,
+  requirements wage dewal proposal walin wenas karanna ba.
+  Python syntax waradi nam proposal eka auto reject wenawa.
+- Approve karanna kalin card eke wistharaya saha files tika
+  balanna. Sure nathnam Reject obanna - code ekata mukuth
+  wenne na.
+
 ## 6. Self-healing (bug awoth)
 
 - Bug ekak awoth JARVIS crash wenne na; error eka
@@ -298,9 +356,9 @@ Wadagath tika:
 - Safe prashna auto hadanawa (missing folder, corrupt memory).
 - `diagnose` kiyala type karala health check eka balanna.
 - JARVIS thaniyama code eka rewrite karanne na - eka bayanakai.
-  Code wenasak nam: mulin fix eka pennanna, tests run karanna,
-  backup ekak thiyanna, tests fail unoth rollback karanna,
-  anthimata Dulanjan ge approval eken witharak apply/push karanna.
+  Code wenasak nam proposal ekak hadala Dulanjan ta pennanawa;
+  eya approve kaloth witharai apply wenne (section 5e balanna).
+  Kalin commit eka record wenawa rollback karanna.
 
 ## Architecture (modular - ek file ekaka okkoma na)
 
@@ -316,6 +374,7 @@ core/brain.py     offline rule brain eka (default)
 core/model.py     model interface eka (plug karanna)
 core/models/      rwkv.py / gpt4all.py / api.py (Groq free/DeepSeek) / rule.py
 core/memory.py    permanent memory + katha history (Postgres/file)
+core/proposals.py self-update proposals (Dulanjan approve kaloth witharai apply)
 core/search.py    internet search (keyless, JARVIS_SEARCH=off puluwan)
 core/clock.py     Dubai welawa (JARVIS_TZ, default Asia/Dubai)
 core/health.py    diagnose + safe auto-repair

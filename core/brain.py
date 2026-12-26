@@ -158,6 +158,8 @@ def reply(text, lang=None):
             "- internet එකෙන් හොයන්න ('හොයන්න: ...')\n"
             "- ඔබ උගන්නන දේවල් ඉගෙන ගන්න ('ඉගෙන ගන්න: ...')\n"
             "- කලින් කතා කරපු දේවල් මතක තියාගන්න ('history බලන්න')\n"
+            "- අලුත් feature එකක් ඕනේ නම් code proposal එකක් හදන්න "
+            "(ඔබ approve කළොත් විතරයි apply වෙන්නේ)\n"
             "සම්පූර්ණ ලැයිස්තුවට 'උදව්' කියලා type කරන්න.",
             "Mata karanna puluwan dewal:\n"
             "- Welawa saha dinaya kiyanna ('welawa', 'dinaya')\n"
@@ -171,6 +173,8 @@ def reply(text, lang=None):
             "- Oya ugannana dewal igena ganna ('igena ganna: ...')\n"
             "- Kalin katha karapu dewal mathaka thiyaganna "
             "('history balanna')\n"
+            "- Aluth feature ekak one nam code proposal ekak hadanna "
+            "(oya approve kaloth witharai apply wenne)\n"
             "Sampurna list ekata 'udaw' kiyala type karanna.",
             "Things I can do:\n"
             "- Tell the time and date ('time', 'date')\n"
@@ -182,6 +186,8 @@ def reply(text, lang=None):
             "- Look things up online ('search: ...')\n"
             "- Learn what you teach me ('learn: ...')\n"
             "- Remember our past conversations ('history')\n"
+            "- Propose new features for my own code (applied only "
+            "after you approve)\n"
             "Type 'help' for the full list.",
         )
     if any(p in lower for p in _SMART):

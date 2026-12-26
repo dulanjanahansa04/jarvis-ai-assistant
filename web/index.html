@@ -39,6 +39,18 @@
   #lockVideo { width:240px; max-width:75vw; border-radius:16px; border:1px solid #1e3a5f;
                display:none; background:#000; }
   .commandBtn { width:100%; padding:16px; font-size:17px; font-weight:600; }
+  .proposal { align-self:stretch; max-width:100%; background:#132a1e;
+              border:1px solid #2e7d4f; }
+  .proposal h3 { margin:0 0 6px; font-size:16px; color:#8ff0b3; }
+  .proposal p { margin:6px 0; }
+  .proposal .files { font-size:13px; color:#b9d9c4; }
+  .proposal details { margin:8px 0; }
+  .proposal pre { overflow-x:auto; font-size:12px; background:#0b1220;
+                  padding:10px; border-radius:10px; max-height:260px;
+                  overflow-y:auto; }
+  .proposal .row { display:flex; gap:8px; margin-top:10px; }
+  .proposal .approve { flex:1; background:#1e9e57; font-weight:600; }
+  .proposal .reject { flex:1; background:#8c2f39; font-weight:600; }
 </style>
 </head>
 <body>
@@ -125,6 +137,110 @@ async function send(message) {
   const reply = data.reply || 'Podi prashnayak una. Ayeth try karanna.';
   add('jarvis', reply);
   speakOut(reply);
+  loadProposals();  // a feature request may have made a proposal card
+}
+
+/* ---------- Self-update proposal cards (Dulanjan approves) ----------
+   JARVIS never changes its own code alone: it makes a proposal,
+   Dulanjan reviews this card and taps Approve or Reject. */
+const shownProposals = new Set();
+
+async function proposalFetch(path, method) {
+  const call = () => fetch(path, {
+    method: method || 'GET',
+    headers: { 'Content-Type': 'application/json',
+               ...(token ? { 'Authorization': 'Bearer ' + token } : {}) }
+  });
+  let res = await call();
+  if (res.status === 401 && method === 'POST') {
+    token = prompt('Oyage JARVIS token eka danna:') || '';
+    sessionStorage.setItem('jarvis_token', token);
+    res = await call();
+  }
+  return res;
+}
+
+async function loadProposals() {
+  if (!token) return;  // token prompt happens on first chat message
+  let data;
+  try {
+    const res = await proposalFetch('/api/proposals');
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (e) { return; }
+  (data.proposals || [])
+    .filter(p => p.status === 'pending' && !shownProposals.has(p.id))
+    .forEach(showProposalCard);
+}
+
+function showProposalCard(p) {
+  shownProposals.add(p.id);
+  const div = document.createElement('div');
+  div.className = 'msg proposal';
+  const title = document.createElement('h3');
+  title.textContent = '📋 Proposal #' + p.id + ': ' + p.title;
+  div.appendChild(title);
+  const expl = document.createElement('p');
+  expl.textContent = p.explanation || '';
+  div.appendChild(expl);
+  if (p.risks) {
+    const risks = document.createElement('p');
+    risks.textContent = '⚠️ Risks: ' + p.risks;
+    div.appendChild(risks);
+  }
+  const files = document.createElement('p');
+  files.className = 'files';
+  files.textContent = 'Files: ' +
+    p.files.map(f => f.path).join(', ');
+  div.appendChild(files);
+  p.files.forEach(f => {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = f.path + ' (' + f.chars + ' chars) balanna';
+    const pre = document.createElement('pre');
+    pre.textContent = f.content || '';
+    details.appendChild(summary);
+    details.appendChild(pre);
+    div.appendChild(details);
+  });
+  const note = document.createElement('p');
+  note.textContent = 'Mama thama mukuth apply kale na. Balala ' +
+    'Approve hari Reject hari obanna.';
+  div.appendChild(note);
+  const row = document.createElement('div');
+  row.className = 'row';
+  const approve = document.createElement('button');
+  approve.type = 'button';
+  approve.className = 'approve';
+  approve.textContent = '✅ Approve (allow karanna)';
+  const reject = document.createElement('button');
+  reject.type = 'button';
+  reject.className = 'reject';
+  reject.textContent = '❌ Reject (epa)';
+  const decide = async action => {
+    approve.disabled = reject.disabled = true;
+    approve.textContent = '⏳ Tikak inna...';
+    try {
+      const res = await proposalFetch(
+        '/api/proposals/' + p.id + '/' + action, 'POST');
+      const data = await res.json().catch(() => ({}));
+      add('jarvis', data.reply || 'Podi prashnayak una.');
+      if (data.proposal && data.proposal.status === 'pending')
+        shownProposals.delete(p.id);
+    } catch (e) {
+      add('jarvis', 'Server ekata connect wenna bari una. ' +
+                    'Ayeth try karanna.');
+      approve.disabled = reject.disabled = false;
+      approve.textContent = '✅ Approve (allow karanna)';
+    }
+  };
+  approve.addEventListener('click', () => decide('approve'));
+  reject.addEventListener('click', () => decide('reject'));
+  row.appendChild(approve);
+  row.appendChild(reject);
+  div.appendChild(row);
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
 }
 
 document.getElementById('form').addEventListener('submit', e => {
@@ -651,6 +767,7 @@ function listenCommand(Rec, lang) {
 }
 
 add('jarvis', "Ayubowan! Mama JARVIS. 'udaw' kiyala type karanna, nathnam mic eka obala katha karanna.");
+loadProposals();  // pending approval cards from earlier sessions
 </script>
 </body>
 </html>

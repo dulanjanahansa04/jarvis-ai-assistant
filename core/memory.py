@@ -60,7 +60,10 @@ def memory_file():
 
 def _empty():
     return {"facts": {}, "notes": [], "reminders": [], "history": [],
-            "learned": [], "last_unknown": "", "last_learned": ""}
+            "learned": [], "last_unknown": "", "last_learned": "",
+            # Self-update proposals (core/proposals.py): pending ones
+            # must survive restarts until Dulanjan approves/rejects.
+            "proposals": []}
 
 
 def _normalize(data):
@@ -76,7 +79,7 @@ def _normalize(data):
 def _is_empty(data):
     return not (data.get("facts") or data.get("notes")
                 or data.get("reminders") or data.get("learned")
-                or data.get("history"))
+                or data.get("history") or data.get("proposals"))
 
 
 def _load_file():

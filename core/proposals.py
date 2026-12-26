@@ -1,0 +1,552 @@
+"""Self-update proposals - JARVIS proposes, Dulanjan approves.
+
+Dulanjan's rule (2026-12-26): JARVIS may update its own code, but
+only like a post upload - it must ask for his permission first and
+he reviews before anything is applied. So a feature request never
+changes code directly:
+
+  1. Dulanjan asks for a feature/tool ("photo tool ekak add karanna")
+  2. The API brain writes a PROPOSAL (title, Singlish explanation,
+     risks, full new content for each file) - stored in permanent
+     memory as *pending*. Nothing is applied.
+  3. The web page shows a proposal card (summary + files + code)
+     with Approve / Reject buttons; chat commands work too
+     ("proposals balanna", "proposal 1 allow karanna",
+     "proposal 1 epa").
+  4. Only on Dulanjan's approval, and only if JARVIS_GITHUB_TOKEN
+     is set in the environment (fine-grained token, ONLY the
+     jarvis-ai-assistant repo, Contents read/write), the change is
+     committed to GitHub main via the GitHub API and Render
+     auto-deploys it. Without the token the proposal is marked
+     approved-awaiting-token and nothing is pushed.
+  5. The previous commit SHA is recorded with every applied
+     proposal, so a bad change can be rolled back on GitHub.
+
+Safety rails (checked when a proposal is created AND again when it
+is approved, so stored data can never bypass them):
+- Allowlisted paths only: core/*.py, web/*, tests/*.py, README.md.
+  Never .env/secrets, data/, Dockerfile, render.yaml, requirements
+  (deploy/dependency changes stay manual), and never this file
+  itself - a proposal must not be able to remove the approval gate.
+- Size caps: at most 8 files, 60k chars each, 150k total.
+- Python files must compile (syntax check) or the proposal is
+  rejected before Dulanjan even sees an Approve button.
+- Content that looks like a real secret (token/key/password value)
+  is rejected. The GitHub token itself lives only in the
+  environment - never in code, memory, chat or logs.
+"""
+
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from core import language, memory
+
+_ROOT = Path(__file__).resolve().parent.parent
+
+MAX_FILES = 8
+MAX_FILE_CHARS = 60000
+MAX_TOTAL_CHARS = 150000
+MAX_PROPOSALS_KEPT = 50
+GITHUB_TIMEOUT = 20
+DEFAULT_REPO = "dulanjanahansa04/jarvis-ai-assistant"
+
+_ALLOWED_PREFIXES = ("core/", "web/", "tests/")
+_ALLOWED_EXACT = {"README.md"}
+# The approval gate itself is off-limits to proposals.
+_FORBIDDEN_EXACT = {"core/proposals.py"}
+_ALLOWED_EXTS = {".py", ".html", ".js", ".css", ".md", ".txt"}
+
+_SECRET_PATTERNS = (
+    re.compile(r"ghp_[A-Za-z0-9]{20,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"postgres(?:ql)?://[^\s'\"]+:[^\s'\"]+@"),
+    re.compile(
+        r"(JARVIS_TOKEN|JARVIS_API_KEY|JARVIS_GITHUB_TOKEN|"
+        r"DATABASE_URL)\s*[:=]\s*['\"][^'\"]{8,}['\"]"),
+)
+
+
+class ProposalError(Exception):
+    """Proposal invalid/failed; message is safe to show Dulanjan."""
+
+
+# --- validation -----------------------------------------------------------
+
+def _validate_path(path):
+    path = str(path or "").strip().replace("\\", "/")
+    if not path or path.startswith("/") or ".." in path.split("/"):
+        raise ProposalError("File path eka hari na: %r" % path)
+    if path in _FORBIDDEN_EXACT:
+        raise ProposalError(
+            "%s wenas karanna proposal walin ba (approval gate eka "
+            "araksha karanna)." % path)
+    if path not in _ALLOWED_EXACT and not path.startswith(
+            _ALLOWED_PREFIXES):
+        raise ProposalError(
+            "Me file eka proposal ekakin wenas karanna ba: %s "
+            "(core/, web/, tests/, README.md witharai puluwan)" % path)
+    if Path(path).suffix.lower() not in _ALLOWED_EXTS:
+        raise ProposalError("Me file type eka ba: %s" % path)
+    return path
+
+
+def validate_files(files):
+    """Clean + check proposal files. Returns [{path, content}]."""
+    if not isinstance(files, list) or not files:
+        raise ProposalError("Proposal eke files mukuth na.")
+    if len(files) > MAX_FILES:
+        raise ProposalError(
+            "Files godak wadiyi (max %d). Podi wenasak widihata "
+            "ayeth illanna." % MAX_FILES)
+    cleaned, seen, total = [], set(), 0
+    for item in files:
+        if not isinstance(item, dict):
+            raise ProposalError("Proposal file ekak kiyawanna bari una.")
+        path = _validate_path(item.get("path"))
+        content = item.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise ProposalError("%s eke content eka na." % path)
+        if path in seen:
+            raise ProposalError("%s deparak thiyenawa." % path)
+        seen.add(path)
+        if len(content) > MAX_FILE_CHARS:
+            raise ProposalError("%s godak lokui." % path)
+        total += len(content)
+        if total > MAX_TOTAL_CHARS:
+            raise ProposalError("Proposal eka sampurnayenma godak lokui.")
+        for pattern in _SECRET_PATTERNS:
+            if pattern.search(content):
+                raise ProposalError(
+                    "%s eke secret ekak wage deyak thiyenawa. "
+                    "Secrets code eke danna ba, environment eke "
+                    "witharai." % path)
+        if path.endswith(".py"):
+            try:
+                compile(content, path, "exec")
+            except SyntaxError as exc:
+                raise ProposalError(
+                    "%s eke Python syntax waradi (line %s). "
+                    "Proposal eka reject kala, mukuth apply une na."
+                    % (path, exc.lineno or "?"))
+        cleaned.append({"path": path, "content": content})
+    return cleaned
+
+
+# --- storage (permanent memory, survives restarts/brain swaps) ------------
+
+def _stamp():
+    try:
+        from core import clock
+        return clock.now().isoformat(timespec="seconds")
+    except Exception:  # noqa: BLE001
+        from datetime import datetime
+        return datetime.now().isoformat(timespec="seconds")
+
+
+def create_proposal(title, explanation, files, risks="", request=""):
+    """Validate and store a pending proposal. Returns the proposal."""
+    cleaned = validate_files(files)
+    data = memory._load()  # same document as facts/history
+    proposals = data.setdefault("proposals", [])
+    new_id = max([p.get("id", 0) for p in proposals
+                  if isinstance(p, dict)] + [0]) + 1
+    proposal = {
+        "id": new_id,
+        "title": str(title or "Aluth feature ekak").strip()[:200],
+        "explanation": str(explanation or "").strip()[:2000],
+        "risks": str(risks or "").strip()[:1000],
+        "request": str(request or "").strip()[:500],
+        "files": cleaned,
+        "status": "pending",
+        "created": _stamp(),
+        "decided": "",
+        "commit_sha": "",
+        "previous_sha": "",
+        "note": "",
+    }
+    proposals.append(proposal)
+    # Keep history bounded; never drop a still-pending proposal.
+    while len(proposals) > MAX_PROPOSALS_KEPT:
+        for i, old in enumerate(proposals):
+            if old.get("status") != "pending":
+                proposals.pop(i)
+                break
+        else:
+            break
+    memory._save(data)
+    return dict(proposal)
+
+
+def all_proposals():
+    return [dict(p) for p in memory._load().get("proposals", [])
+            if isinstance(p, dict)]
+
+
+def get_proposal(proposal_id):
+    for proposal in all_proposals():
+        if proposal.get("id") == proposal_id:
+            return proposal
+    return None
+
+
+def pending_proposals():
+    return [p for p in all_proposals() if p.get("status") == "pending"]
+
+
+def _update(proposal_id, **changes):
+    data = memory._load()
+    for proposal in data.get("proposals", []):
+        if isinstance(proposal, dict) and \
+                proposal.get("id") == proposal_id:
+            proposal.update(changes)
+            memory._save(data)
+            return dict(proposal)
+    return None
+
+
+def public_view(proposal):
+    """What the web card / API shows (code included for review)."""
+    return {
+        "id": proposal.get("id"),
+        "title": proposal.get("title", ""),
+        "explanation": proposal.get("explanation", ""),
+        "risks": proposal.get("risks", ""),
+        "request": proposal.get("request", ""),
+        "status": proposal.get("status", ""),
+        "created": proposal.get("created", ""),
+        "commit_sha": proposal.get("commit_sha", ""),
+        "previous_sha": proposal.get("previous_sha", ""),
+        "note": proposal.get("note", ""),
+        "files": [{"path": f.get("path", ""),
+                   "chars": len(f.get("content", "")),
+                   "content": f.get("content", "")}
+                  for f in proposal.get("files", [])],
+    }
+
+
+# --- GitHub apply (only after Dulanjan approves) --------------------------
+
+def github_token():
+    return os.environ.get("JARVIS_GITHUB_TOKEN", "").strip()
+
+
+def github_repo():
+    return (os.environ.get("JARVIS_GITHUB_REPO", "").strip()
+            or DEFAULT_REPO)
+
+
+def _github(method, path, token, payload=None):
+    request = urllib.request.Request(
+        "https://api.github.com" + path,
+        data=(json.dumps(payload).encode("utf-8")
+              if payload is not None else None),
+        method=method,
+        headers={
+            "Authorization": "Bearer " + token,
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "jarvis-self-update",
+        })
+    try:
+        with urllib.request.urlopen(
+                request, timeout=GITHUB_TIMEOUT) as response:
+            return json.loads(response.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as exc:
+        # Never include the token or response secrets in the message.
+        raise ProposalError(
+            "GitHub eken error ekak awa (HTTP %d). Token eka hari "
+            "repo ekata Contents write permission thiyenawada "
+            "balanna." % exc.code)
+    except (urllib.error.URLError, OSError, ValueError):
+        raise ProposalError(
+            "GitHub ekata connect wenna bari una. Ayeth try karanna.")
+
+
+def _apply_to_github(proposal):
+    """Commit proposal files to main. Returns (commit, previous)."""
+    token = github_token()
+    repo = github_repo()
+    base = "/repos/%s" % repo
+    ref = _github("GET", base + "/git/ref/heads/main", token)
+    previous_sha = ref["object"]["sha"]
+    commit = _github("GET", base + "/git/commits/" + previous_sha,
+                     token)
+    tree_items = []
+    for item in proposal["files"]:
+        blob = _github("POST", base + "/git/blobs", token,
+                       {"content": item["content"],
+                        "encoding": "utf-8"})
+        tree_items.append({"path": item["path"], "mode": "100644",
+                           "type": "blob", "sha": blob["sha"]})
+    tree = _github("POST", base + "/git/trees", token,
+                   {"base_tree": commit["tree"]["sha"],
+                    "tree": tree_items})
+    new_commit = _github("POST", base + "/git/commits", token, {
+        "message": "JARVIS proposal #%d: %s\n\nApproved by Dulanjan "
+                   "in JARVIS before applying."
+                   % (proposal["id"], proposal["title"]),
+        "tree": tree["sha"],
+        "parents": [previous_sha],
+    })
+    _github("PATCH", base + "/git/refs/heads/main", token,
+            {"sha": new_commit["sha"]})
+    return new_commit["sha"], previous_sha
+
+
+def approve_proposal(proposal_id, lang=language.SINGLISH):
+    """Dulanjan tapped Approve. Returns a reply in his language."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    proposal = get_proposal(proposal_id)
+    if proposal is None:
+        return pick("ඒ අංකයේ proposal එකක් නැහැ.",
+                    "E ankaye proposal ekak na.",
+                    "There is no proposal with that number.")
+    if proposal.get("status") not in ("pending",
+                                      "approved_awaiting_token",
+                                      "apply_failed"):
+        return pick(
+            "Proposal #%d දැනටමත් %s." % (proposal_id,
+                                          proposal.get("status")),
+            "Proposal #%d danatamath %s." % (proposal_id,
+                                            proposal.get("status")),
+            "Proposal #%d is already %s." % (proposal_id,
+                                             proposal.get("status")))
+    try:
+        # Re-validate stored files: approval never bypasses the rails.
+        proposal["files"] = validate_files(proposal.get("files"))
+    except ProposalError as exc:
+        _update(proposal_id, status="rejected", decided=_stamp(),
+                note=str(exc))
+        return pick(
+            "Proposal එක ආරක්ෂා check එකෙන් fail වුණා, apply කළේ "
+            "නැහැ: %s" % exc,
+            "Proposal eka araksha check eken fail una, apply kale "
+            "na: %s" % exc,
+            "The proposal failed its safety check and was not "
+            "applied: %s" % exc)
+    if not github_token():
+        _update(proposal_id, status="approved_awaiting_token",
+                decided=_stamp(),
+                note="JARVIS_GITHUB_TOKEN set karala na.")
+        return pick(
+            "හරි, proposal #%d approve කළා ✅ ඒත් GitHub token එක "
+            "තවම set කරලා නැති නිසා code එක තවම apply වුණේ "
+            "නැහැ. Render Environment එකට JARVIS_GITHUB_TOKEN "
+            "දාලා, ආයෙත් 'proposal %d allow karanna' කියන්න."
+            % (proposal_id, proposal_id),
+            "Hari, proposal #%d approve kala ✅ Eth GitHub token "
+            "eka thama set karala nathi nisa code eka thama apply "
+            "une na. Render Environment ekata JARVIS_GITHUB_TOKEN "
+            "dala, ayeth 'proposal %d allow karanna' kiyanna."
+            % (proposal_id, proposal_id),
+            "Approved proposal #%d ✅ but no GitHub token is set "
+            "yet, so nothing was applied. Set JARVIS_GITHUB_TOKEN "
+            "in the Render Environment, then say 'proposal %d "
+            "allow karanna' again." % (proposal_id, proposal_id))
+    try:
+        commit_sha, previous_sha = _apply_to_github(proposal)
+    except ProposalError as exc:
+        _update(proposal_id, status="apply_failed", note=str(exc))
+        return pick(
+            "Proposal #%d apply කරන්න බැරි වුණා: %s ආයෙත් "
+            "'proposal %d allow karanna' කියලා try කරන්න පුළුවන්."
+            % (proposal_id, exc, proposal_id),
+            "Proposal #%d apply karanna bari una: %s Ayeth "
+            "'proposal %d allow karanna' kiyala try karanna "
+            "puluwan." % (proposal_id, exc, proposal_id),
+            "Could not apply proposal #%d: %s You can retry with "
+            "'proposal %d allow karanna'."
+            % (proposal_id, exc, proposal_id))
+    _update(proposal_id, status="applied", decided=_stamp(),
+            commit_sha=commit_sha, previous_sha=previous_sha,
+            note="")
+    return pick(
+        "Proposal #%d apply කළා ✅ GitHub commit %s. Render එක "
+        "auto deploy වෙනවා, විනාඩි කිහිපයකින් අලුත් feature එක "
+        "වැඩ කරයි. අවුලක් වුණොත් කලින් commit එක %s වලට "
+        "rollback කරන්න පුළුවන්."
+        % (proposal_id, commit_sha[:7], previous_sha[:7]),
+        "Proposal #%d apply kala ✅ GitHub commit %s. Render eka "
+        "auto deploy wenawa, vinadi kihipayakin aluth feature eka "
+        "wada karai. Awulak unoth kalin commit eka %s walata "
+        "rollback karanna puluwan."
+        % (proposal_id, commit_sha[:7], previous_sha[:7]),
+        "Proposal #%d applied ✅ GitHub commit %s. Render will "
+        "auto-deploy; the new feature works in a few minutes. "
+        "Previous commit %s is the rollback point."
+        % (proposal_id, commit_sha[:7], previous_sha[:7]))
+
+
+def reject_proposal(proposal_id, lang=language.SINGLISH):
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    proposal = get_proposal(proposal_id)
+    if proposal is None:
+        return pick("ඒ අංකයේ proposal එකක් නැහැ.",
+                    "E ankaye proposal ekak na.",
+                    "There is no proposal with that number.")
+    if proposal.get("status") == "applied":
+        return pick("Proposal #%d දැනටමත් apply වෙලා." % proposal_id,
+                    "Proposal #%d danatamath apply wela." % proposal_id,
+                    "Proposal #%d is already applied." % proposal_id)
+    _update(proposal_id, status="rejected", decided=_stamp())
+    return pick(
+        "හරි, proposal #%d reject කළා. Code එකට මුකුත් වුණේ නැහැ."
+        % proposal_id,
+        "Hari, proposal #%d reject kala. Code ekata mukuth une na."
+        % proposal_id,
+        "Done, proposal #%d rejected. No code was changed."
+        % proposal_id)
+
+
+# --- generating a proposal with the API brain -----------------------------
+
+_CONTEXT_FILES = (
+    "core/engine.py", "core/language.py", "core/model.py",
+    "core/commands.py", "web/index.html",
+)
+_CONTEXT_BUDGET = 60000
+
+
+def _codebase_context():
+    """File tree + key file contents so the brain edits real code."""
+    tree = []
+    for folder in ("core", "core/models", "web", "tests"):
+        base = _ROOT / folder
+        if base.is_dir():
+            for path in sorted(base.iterdir()):
+                if path.is_file() and path.suffix in _ALLOWED_EXTS:
+                    tree.append("%s/%s" % (folder, path.name))
+    parts = ["Files in the repo:\n" + "\n".join(tree + ["README.md"])]
+    budget = _CONTEXT_BUDGET
+    for rel in _CONTEXT_FILES:
+        path = _ROOT / rel
+        try:
+            content = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if len(content) > budget:
+            continue
+        budget -= len(content)
+        parts.append("=== %s (current content) ===\n%s"
+                     % (rel, content))
+    return "\n\n".join(parts)
+
+
+def _generation_messages(request, lang):
+    lang_name = {language.SINHALA: "Sinhala script",
+                 language.SINGLISH: "Singlish (Sinhala in Roman "
+                                    "letters)",
+                 language.ENGLISH: "English"}.get(lang, "Singlish")
+    system = (
+        "You are JARVIS's code-proposal writer. Dulanjan asked for a "
+        "new feature. You must NOT claim anything is applied: you "
+        "only write a proposal that Dulanjan will review and approve "
+        "or reject before any code changes.\n"
+        "Reply with ONLY one JSON object, no markdown fences:\n"
+        '{"title": "short title", "explanation": "what it does and '
+        'how Dulanjan will use it, in ' + lang_name + '", '
+        '"risks": "honest risks/limits, in ' + lang_name + '", '
+        '"files": [{"path": "core/example.py", "content": "FULL '
+        'new file content"}]}\n'
+        "Rules: at most 4 files; paths only under core/ (new module "
+        "preferred, e.g. core/photo.py), web/, tests/, or README.md; "
+        "NEVER core/proposals.py, server.py, Dockerfile, "
+        "requirements, .env or data files; no new dependencies "
+        "(Python 3.8 standard library only); no secrets or API keys "
+        "in code (environment variables only); when replacing an "
+        "existing file, include its COMPLETE content with your "
+        "change merged in, keeping all existing behaviour; wire the "
+        "feature into core/commands.py routing if it needs a chat "
+        "command; keep it small and safe; add a test in "
+        "tests/test_jarvis.py only if you can include that whole "
+        "file correctly, otherwise skip tests.")
+    user = ("Dulanjan's request: %s\n\nCurrent codebase:\n%s"
+            % (request, _codebase_context()))
+    return [{"role": "system", "content": system},
+            {"role": "user", "content": user}]
+
+
+def _parse_proposal_json(raw):
+    text = (raw or "").strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        raise ProposalError(
+            "Brain eken proposal eka hariyata awe na. Ayeth "
+            "ketiyen illala balanna.")
+    try:
+        data = json.loads(text[start:end + 1])
+    except ValueError:
+        raise ProposalError(
+            "Brain eken apu proposal eka kiyawanna bari una. "
+            "Ayeth try karanna.")
+    if not isinstance(data, dict):
+        raise ProposalError("Proposal eka hari format eke na.")
+    return data
+
+
+def generate_proposal(request, lang=language.SINGLISH):
+    """Ask the API brain for a proposal and store it pending.
+
+    Raises ProposalError with a Singlish message on any failure.
+    Nothing is applied here - ever. Dulanjan approves separately.
+    """
+    from core import model
+    if not model.api_configured():
+        raise ProposalError(
+            "Proposal hadanna API brain eka on wenna one "
+            "(JARVIS_MODEL=api + JARVIS_API_KEY). Danata eka na, "
+            "e nisa mata code proposal hadanna ba.")
+    adapter = model.get_model()
+    from core.models.base import ModelUnavailable
+    try:
+        raw = adapter.generate_raw(
+            _generation_messages(request, lang),
+            max_tokens=8000, lang=lang)
+    except ModelUnavailable as exc:
+        raise ProposalError(str(exc))
+    except Exception:  # noqa: BLE001 - never crash on generation
+        raise ProposalError(
+            "Proposal eka hadaddi prashnayak una. Ayeth try karanna.")
+    data = _parse_proposal_json(raw)
+    return create_proposal(
+        data.get("title"), data.get("explanation"),
+        data.get("files"), risks=data.get("risks"), request=request)
+
+
+def summary_text(proposal, lang=language.SINGLISH):
+    """Chat summary shown when a proposal is created/listed."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    files = ", ".join(f.get("path", "")
+                      for f in proposal.get("files", []))
+    return pick(
+        "Proposal #%d හැදුවා: %s\n%s\nFiles: %s\nRisks: %s\n"
+        "මම තාම මුකුත් apply කළේ නැහැ. Page එකේ card එක බලලා "
+        "Approve ✅ හරි Reject ❌ හරි ඔබන්න, නැත්නම් 'proposal "
+        "%d allow karanna' / 'proposal %d epa' කියන්න."
+        % (proposal["id"], proposal["title"],
+           proposal["explanation"], files,
+           proposal.get("risks") or "-", proposal["id"],
+           proposal["id"]),
+        "Proposal #%d haduwa: %s\n%s\nFiles: %s\nRisks: %s\n"
+        "Mama thama mukuth apply kale na. Page eke card eka balala "
+        "Approve ✅ hari Reject ❌ hari obanna, nathnam 'proposal "
+        "%d allow karanna' / 'proposal %d epa' kiyanna."
+        % (proposal["id"], proposal["title"],
+           proposal["explanation"], files,
+           proposal.get("risks") or "-", proposal["id"],
+           proposal["id"]),
+        "Created proposal #%d: %s\n%s\nFiles: %s\nRisks: %s\n"
+        "Nothing is applied yet. Review the card on the page and "
+        "tap Approve ✅ or Reject ❌, or say 'proposal %d allow "
+        "karanna' / 'proposal %d epa'."
+        % (proposal["id"], proposal["title"],
+           proposal["explanation"], files,
+           proposal.get("risks") or "-", proposal["id"],
+           proposal["id"]))
