@@ -34,7 +34,7 @@ from core import (actions, brain, clock, commands, documents,
                   kali, language,
                   memory,
                   model, proposals, search, stt, tools, tts,
-                  weather)  # noqa: E402
+                  version, weather)  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
 from core.engine import respond  # noqa: E402
 
@@ -2279,6 +2279,55 @@ class TestStage3Actions(unittest.TestCase):
         finally:
             httpd.shutdown()
             os.environ.pop("JARVIS_TOKEN", None)
+
+
+class TestVersionAndUpdateTime(unittest.TestCase):
+    """IMG_2278: brain invented v1.0; update-time got clock."""
+
+    def test_exact_version_phrase(self):
+        reply = handle("Oyage version eka mokakda?")
+        self.assertIn("JARVIS v" + version.VERSION, reply)
+        self.assertEqual(version.VERSION, "1.3")
+        self.assertNotIn("v1.0", reply)
+        self.assertIn("Stage 3", reply)
+        self.assertIn(version.UPDATED, reply)
+        self.assertIn("v1.3", handle("version"))
+        self.assertIn("v1.3", handle("what is your version?"))
+
+    def test_exact_update_time_phrase_not_clock(self):
+        reply = handle("Aluth update eka una welawa kiyada?")
+        self.assertIn(version.UPDATED, reply)
+        self.assertIn("v1.3", reply)
+        self.assertNotIn("Dan welawa Dubai wala", reply)
+        # Clock still works for the real time question.
+        self.assertIn("Dan welawa", handle("welawa kiyada"))
+
+    def test_update_reply_uses_latest_activity(self):
+        data = memory._load()
+        data["proposals"] = [{"id": 7, "title": "Wifi",
+                              "status": "applied",
+                              "created": "2026-12-26T21:40:00+04:00",
+                              "decided": "2026-12-26T21:45:00+04:00"}]
+        data["actions"] = [{"id": 3, "kind": "facebook_post",
+                            "title": "Post", "content": "x",
+                            "target": "Mythical Heart",
+                            "status": "pending_approval",
+                            "created": "2026-12-26T22:36:00+04:00",
+                            "decided": ""}]
+        data["history"] = [{"user": "kohomada",
+                            "jarvis": "hodai",
+                            "at": "2026-12-26T22:40:00+04:00"}]
+        memory._save(data)
+        reply = handle("Aluth update eka una welawa kiyada?")
+        self.assertIn("2026-12-26 22:40", reply)
+        self.assertIn("anthima kathawa", reply)
+        self.assertNotIn("Dan welawa Dubai wala", reply)
+
+    def test_system_prompt_never_invent_version(self):
+        prompt = language.system_prompt(language.SINGLISH)
+        self.assertIn("VERSION RULE", prompt)
+        self.assertIn("JARVIS v1.3", prompt)
+        self.assertIn("NEVER invent a different version", prompt)
 
 
 if __name__ == "__main__":

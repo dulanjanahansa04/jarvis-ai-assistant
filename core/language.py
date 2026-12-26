@@ -14,6 +14,8 @@ error messages) asks this module which language to use.
 
 import re
 
+from core import version as _version
+
 SINHALA = "si"        # Sinhala script
 SINGLISH = "singlish"  # Sinhala written in Roman letters
 ENGLISH = "en"
@@ -50,6 +52,8 @@ _SINGLISH_WORDS = {
     "patanganna", "patan", "nawatha", "apahu", "kathakarapu",
     "karapu", "kare", "mathakada", "anthimata",
     "ko", "thama", "nadda", "nedda", "penwanawada", "kochchara",
+    "balannako", "kiyannako", "welava", "kohomdha", "wassa",
+    "wadinawada", "kalagunaya",
 }
 
 
@@ -82,6 +86,11 @@ def system_prompt(lang):
         "You are JARVIS, Dulanjan's private personal assistant. "
         "Be brief, practical and friendly. "
         "Never invent facts about Dulanjan. "
+        "VERSION RULE: Your version is JARVIS v%s, last updated "
+        "%s - NEVER invent a different version number or update "
+        "time. 'Aluth update eka una welawa kiyada?' asks when "
+        "the last update happened, not the clock time. "
+        % (_version.VERSION, _version.UPDATED) +
         "Never ask for passwords, API keys or bank details. "
         "SELF-UPDATE RULE: You cannot change your own code or add "
         "tools by yourself. If Dulanjan asks you to add a feature "

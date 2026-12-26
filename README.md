@@ -508,6 +508,7 @@ core/proposals.py self-update proposals (Dulanjan approve kaloth witharai apply)
 core/tools.py     Stage 1+2+3 tools (weather/search/time/memory/reminders/proposal/kali/documents/actions)
 core/documents.py Stage 2 documents (permanent, download .txt/.md)
 core/actions.py   Stage 3 drafts (approve kaloth copy-ready, publish wenne na)
+core/version.py   JARVIS version eka (v1.3) - ekama aththa thana
 core/kali.py      Kali job queue (Dulanjan approve kaloth witharai run)
 kali_agent.py     Lankawe Kali computer eke agent eka (outbound poll)
 core/weather.py   live weather (Open-Meteo + wttr.in fallback, keyless)

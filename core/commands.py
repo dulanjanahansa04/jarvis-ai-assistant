@@ -11,7 +11,7 @@ import webbrowser
 
 from core import (brain, clock, health, language, memory, model,
                   actions, documents, kali, proposals, search,
-                  weather, wifi)
+                  version, weather, wifi)
 
 SITES = {
     "google": "https://www.google.com",
@@ -53,6 +53,7 @@ HELP = {
   status                   - internet තියෙනවද බලන්න
   diagnose                 - මගේ health check එක
   model                    - AI model එකේ විස්තර
+  version                  - මගේ version එකයි අන්තිම update එකයි
   privacy                  - ඔබේ දේවල් ආරක්ෂා වෙන විදිහ
   exit                     - නවත්තන්න
 ඉතිරි සියල්ල internet නැතුවත් වැඩ කරනවා.""",
@@ -89,6 +90,7 @@ HELP = {
   status                   - internet thiyenawada balanna
   diagnose                 - mage health check eka
   model                    - AI model eke wisthara
+  version                  - mage version ekai anthima update ekai
   privacy                  - oyage dewal araksha wena widiya
   exit                     - nawaththanna
 Ithiri siyalla internet nathuwath wada karanawa.""",
@@ -126,6 +128,7 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   status                   - check if internet is available
   diagnose                 - self-check and safe auto-repair
   model                    - which AI model is plugged in
+  version                  - my version and last update
   privacy                  - how your data is protected
   exit                     - quit
 Everything else works fully offline.""",
@@ -198,6 +201,9 @@ def _fact_lookup(key):
     cleaned = re.sub(r"\s+(?:eka|එක)$", "", cleaned,
                      flags=re.IGNORECASE).strip()
     value = memory.recall(cleaned)
+    if value is None and cleaned.lower() in ("name", "nama"):
+        value = memory.recall(
+            "nama" if cleaned.lower() == "name" else "name")
     if value is not None:
         return cleaned, value
     facts = memory.all_facts()
@@ -236,7 +242,8 @@ def _weather_city(text, lower):
                                  "feature")):
         return None
     if not any(w in lower for w in ("weather", "kalagunaya",
-                                     "කාලගුණ")):
+                                     "කාලගුණ", "wassa wadinawa",
+                                     "wassa wadina", "වැස්ස")):
         return None
     match = re.search(
         r"([A-Za-z][A-Za-z .'-]*?)\s+wala\b[^?]*"
@@ -250,6 +257,11 @@ def _weather_city(text, lower):
         match = re.search(
             r"weather[^?]*\b(?:in|at)\s+"
             r"([A-Za-z][A-Za-z .'-]*?)(?:\s+today|\?|$)",
+            text, re.IGNORECASE)
+    if not match:
+        # "Colombo weather eka kohomada" - city right before weather.
+        match = re.search(
+            r"^([A-Za-z][A-Za-z .'-]*?)\s+(?:weather|kalagunaya)\b",
             text, re.IGNORECASE)
     if match:
         words = [w for w in match.group(1).strip().split()
@@ -271,7 +283,7 @@ def _num(value):
     return str(int(round(number)))
 
 
-def _weather_reply(lang, city):
+def _weather_reply(lang, city, tomorrow=False):
     """Live weather (Open-Meteo, wttr.in fallback), honest failure.
 
     On failure the per-source error detail is included so a live
@@ -330,6 +342,15 @@ def _weather_reply(lang, city):
     reply = pick("අද %s කාලගුණය: " % place,
                  "Ada %s wala weather eka: " % place,
                  "Weather in %s today: " % place)
+    if tomorrow:
+        # Only today's live weather is available; say so plainly
+        # instead of presenting today as tomorrow.
+        reply = pick(
+            "හෙට weather එක තාම බලන්න බැහැ, අද එක කියන්නම්. ",
+            "Heta weather eka thama balanna ba, ada eka "
+            "kiyannam. ",
+            "I can't check tomorrow's weather yet; here's "
+            "today's. ") + reply
     reply += ", ".join(parts) + "."
     if detail:
         reply += " " + ", ".join(detail) + "."
@@ -593,6 +614,7 @@ def _is_proposal_followup(lower):
     locally from real proposal status + history, never the API.
     """
     cmd = lower.strip().strip(".!?…").strip()
+    cmd = cmd.replace("balannako", "balanna")
     if cmd in {"ko thama nadda", "ko thama nedda", "thama nadda",
                "eka iwara unama oba mata eya penwanawada",
                "eka iwara unama mata penwanawada",
@@ -682,6 +704,88 @@ def _proposal_status_reply(lang):
         "ekak na.%s" % (item.get("id"), title, status, asked_text),
         "Proposal #%d (%s) status: %s. No approval card now.%s"
         % (item.get("id"), title, status, asked_text))
+
+
+def _is_version_request(lower):
+    """'Oyage version eka mokakda?' - answered locally, never
+    invented by the brain (it claimed v1.0, IMG_2278)."""
+    cmd = lower.strip().strip(".!?…").strip()
+    if cmd in {"version", "version eka", "oyage version eka",
+               "jarvis version", "jarvis version eka"}:
+        return True
+    return bool(re.search(
+        r"\bversion\b.*\b(mokakda|mokadda|kiyada|what)\b|"
+        r"\b(oyage|jarvis|your)\b.*\bversion\b|"
+        r"what version|version එක", cmd))
+
+
+def _version_reply(lang):
+    stages = "; ".join(version.STAGES)
+    return language.pick(
+        lang,
+        "මගේ version එක JARVIS v%s. අන්තිම update එක: %s. "
+        "තියෙන දේවල්: %s." % (version.VERSION, version.UPDATED,
+                               stages),
+        "Mage version eka JARVIS v%s. Anthima update eka: %s. "
+        "Thiyena dewal: %s." % (version.VERSION, version.UPDATED,
+                                stages),
+        "My version is JARVIS v%s. Last update: %s. Includes: %s."
+        % (version.VERSION, version.UPDATED, stages))
+
+
+def _is_update_time_request(lower):
+    """'Aluth update eka una welawa kiyada?' asks WHEN the last
+    update happened - NOT the clock time (IMG_2278 bug)."""
+    cmd = lower.strip().strip(".!?…").strip()
+    if "update" not in cmd and "අප්ඩේට්" not in cmd:
+        return False
+    return bool(re.search(
+        r"(aluth|anthima|last|latest)?.*update.*"
+        r"(una|une|welawa|kiyada|kawadda|dinaya|when|time)|"
+        r"update එක.*(වුණ|වෙලාව|කීයද|කවද්ද)", cmd))
+
+
+def _update_time_reply(lang):
+    """Last update from version info + latest proposal/action/
+    history activity. Never the current clock time."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    lines = [pick(
+        "අන්තිම update එක වුණේ %s (JARVIS v%s)."
+        % (version.UPDATED, version.VERSION),
+        "Anthima update eka une %s (JARVIS v%s)."
+        % (version.UPDATED, version.VERSION),
+        "The last update was %s (JARVIS v%s)."
+        % (version.UPDATED, version.VERSION))]
+    # Latest real activity, for context - labelled as activity,
+    # not claimed as an update.
+    activity = []
+    for item in proposals.all_proposals():
+        stamp = item.get("decided") or item.get("created") or ""
+        if stamp:
+            activity.append((str(stamp), "proposal #%s (%s)"
+                             % (item.get("id"), item.get("status"))))
+    for item in actions.all_actions():
+        stamp = item.get("decided") or item.get("created") or ""
+        if stamp:
+            activity.append((str(stamp), "action #%s (%s)"
+                             % (item.get("id"), item.get("status"))))
+    for turn in memory.all_history():
+        user = str(turn.get("user", "")).lower()
+        if _is_version_request(user) or \
+                _is_update_time_request(user):
+            continue
+        if turn.get("at"):
+            activity.append((str(turn["at"]), pick(
+                "අන්තිම කතාව", "anthima kathawa",
+                "last conversation")))
+    if activity:
+        stamp, what = max(activity)
+        when = stamp[:16].replace("T", " ")
+        lines.append(pick(
+            "අන්තිමට වුණු දේ: %s - %s." % (when, what),
+            "Anthimata unu de: %s - %s." % (when, what),
+            "Latest activity: %s - %s." % (when, what)))
+    return "\n".join(lines)
 
 
 def _history_view_reply(lang):
@@ -942,7 +1046,7 @@ def handle(command):
     lang = language.detect(text)
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
 
-    if not text:
+    if not text or not re.search(r"[\w\u0d80-\u0dff]", text):
         return pick("ඔව්? 'උදව්' කියලා type කරන්න.",
                     "Ow? 'udaw' kiyala type karanna.",
                     "Yes? Type 'help' to see what I can do.")
@@ -1084,6 +1188,11 @@ def handle(command):
             % count,
             "Done, conversation history erased (%d turns). What "
             "you taught me and asked me to remember stays." % count)
+    # Version / last-update: local truth, before fuzzy time/API.
+    if _is_update_time_request(lower):
+        return _update_time_reply(lang)
+    if _is_version_request(lower):
+        return _version_reply(lang)
     if _is_proposal_followup(lower):
         return _proposal_status_reply(lang)
     # Resume beats recall/API: "kalin karapu eka nawatha
@@ -1100,6 +1209,7 @@ def handle(command):
     # the $-anchored match, so Gemini answered instead of the
     # approval actually running. Chat approve must always work.
     cmd = lower.strip().strip(".!?…").strip()
+    cmd = cmd.replace("balannako", "balanna")
     if cmd in {"proposals", "proposals balanna",
                "proposal balanna", "proposals බලන්න",
                "show proposals", "pending proposals"}:
@@ -1191,6 +1301,39 @@ def handle(command):
                         "There is no action with that number.")
         return actions.read_text(action, lang)
 
+    # Kali ping asked in chat: create a PENDING job (approval
+    # card first, agent runs it later) even with no API brain.
+    match = re.match(
+        r"(?:kali eken\s+)?([a-z0-9][a-z0-9.\-]*\.[a-z]{2,})"
+        r"\s+ping karanna$", cmd)
+    if match:
+        try:
+            job = kali.create_job("ping", match.group(1),
+                                  request=text)
+        except kali.KaliError as exc:
+            return str(exc)
+        return pick(
+            "Kali job #%d හැදුවා: %s ping කරන්න. Approval card "
+            "එක approve කළාම, Kali agent එක online නම් run "
+            "වෙනවා." % (job["id"], match.group(1)),
+            "Kali job #%d haduwa: %s ping karanna. Approval card "
+            "eka approve kalama, Kali agent eka online nam run "
+            "wenawa." % (job["id"], match.group(1)),
+            "Created Kali job #%d: ping %s. Approve the card and "
+            "it runs when the Kali agent is online."
+            % (job["id"], match.group(1)))
+    if "wifi" in lower and any(
+            w in lower for w in ("balanna", "status", "kohomada",
+                                 "check")):
+        result = wifi.status()
+        return pick(
+            "WiFi තත්ත්වය:\n%s\n(මේක server එකේ WiFi එක; ඔබේ "
+            "phone එකේ WiFi එක මට බලන්න බැහැ.)" % result,
+            "WiFi thathwaya:\n%s\n(Meka server eke WiFi eka; "
+            "oyage phone eke WiFi eka mata balanna ba.)" % result,
+            "WiFi status:\n%s\n(This is the server's WiFi; I "
+            "can't see your phone's WiFi.)" % result)
+
     # --- learned answers: what Dulanjan taught beats guessing ---
     learned = memory.find_learned(text)
     if learned:
@@ -1219,6 +1362,11 @@ def handle(command):
 
     # --- remember / recall (English, Singlish, Sinhala) ---
     match = re.match(r"remember (?:my )?(.+?) is (.+)", text, re.IGNORECASE)
+    if not match:
+        # "mage gym time eka heta 6ta mathaka thiyanna": the key
+        # ends at "eka", the value is what follows it.
+        match = re.match(r"mage (.+?) eka (.+?) mathaka thiyanna$",
+                         text, re.IGNORECASE)
     if not match:
         match = re.match(r"mage (.+?) (.+?) mathaka thiyanna$", text,
                          re.IGNORECASE)
@@ -1263,9 +1411,20 @@ def handle(command):
 
     match = re.match(r"(?:forget|amathaka karanna) (?:my |mage )?(.+)$",
                      text, re.IGNORECASE)
+    if not match:
+        match = re.match(r"(?:mage )?(.+?) amathaka karanna$",
+                         text, re.IGNORECASE)
     if match:
-        key = match.group(1).strip()
-        if memory.forget(key):
+        key = re.sub(r"\s+(?:eka|එක)$", "",
+                     match.group(1).strip(), flags=re.IGNORECASE)
+        forgotten = memory.forget(key)
+        if key.lower() in ("name", "nama"):
+            # Forget both spellings, or the alias recall would
+            # resurrect the name he just asked to forget.
+            forgotten = memory.forget(
+                "nama" if key.lower() == "name" else "name") \
+                or forgotten
+        if forgotten:
             return pick("හරි, %s අමතක කළා." % key,
                         "Hari, %s amathaka kala." % key,
                         "Done, I forgot your %s." % key.lower())
@@ -1403,7 +1562,10 @@ def handle(command):
     # weather eka kohomada?" used to end in "hoyaganna bari una".
     city = _weather_city(text, lower)
     if city:
-        return _weather_reply(lang, city)
+        return _weather_reply(
+            lang, city,
+            tomorrow=any(w in lower for w in ("heta", "tomorrow",
+                                               "හෙට")))
 
     # --- fuzzy intents: word order / extra words still match ---
     words = set(re.findall(r"[a-z']+", lower))
@@ -1418,7 +1580,8 @@ def handle(command):
             w in words for w in ("country", "place", "timezone",
                                  "zone")):
         return _place_time_reply(lang)
-    if "welawa" in lower or "වෙලාව" in lower or (
+    if "welawa" in lower or "welava" in lower or \
+            "වෙලාව" in lower or (
             "time" in words and "what" in words):
         return _time_reply(lang)
     if "dinaya" in lower or "දිනය" in lower or "kawadda" in lower or (
@@ -1456,7 +1619,8 @@ def handle(command):
         return pick("AI model එක: ", "AI model eka: ",
                     "AI model: ") + model.status()
     if "status" in words and any(
-            w in lower for w in ("mokakda", "what", "balanna", "check")):
+            w in lower for w in ("mokakda", "what", "balanna", "check",
+                                 "kohomada", "eka")):
         if is_online():
             return pick("Online. සියලුම commands වැඩ කරනවා.",
                         "Online. Siyaluma commands wada karanawa.",
@@ -1500,8 +1664,11 @@ def handle(command):
             if found:
                 return found
         return model.generate(text, lang)
-    # Unknown question: try the internet before asking to be taught.
-    if _looks_like_question(text):
+    # Unknown question: try the internet before asking to be
+    # taught - but personal questions ("mage phone eka koheda")
+    # are not web-searchable; teach fallback instead.
+    if _looks_like_question(text) and not re.match(
+            r"(mage|my|mata|heta mata)\b", lower):
         found = _search_reply(lang, text)
         if found:
             return found

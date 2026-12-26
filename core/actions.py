@@ -248,6 +248,14 @@ def reject_action(action_id, lang=language.SINGLISH):
         return pick("ඒ අංකයේ action එකක් නැහැ.",
                     "E ankaye action ekak na.",
                     "There is no action with that number.")
+    if action.get("status") == "approved_ready":
+        return pick(
+            "Action #%d දැනටමත් approve කරලා ready. Reject කරන්න "
+            "බැහැ දැන්." % action_id,
+            "Action #%d danatamath approve karala ready. Reject "
+            "karanna ba dan." % action_id,
+            "Action #%d is already approved and ready. It cannot "
+            "be rejected now." % action_id)
     if action.get("status") == "rejected":
         return pick("Action #%d දැනටමත් reject කරලා." % action_id,
                     "Action #%d danatamath reject karala." % action_id,

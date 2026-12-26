@@ -19,7 +19,7 @@ _GREETINGS = {
     "සුබ සැන්දෑවක්",
 }
 _THANKS = ("thanks", "thank you", "sthuthi", "ස්තුතියි")
-_HOW_ARE_YOU = ("kohomada", "how are you", "කොහොමද", "kohoma da",
+_HOW_ARE_YOU = ("kohomada", "kohomdha", "how are you", "කොහොමද", "kohoma da",
                 "oyata kohomada", "oya kohomada", "ඔයාට කොහොමද",
                 "ඔයා කොහොමද")
 # "I'm fine / great" answers, e.g. Dulanjan's live-test "Hodai".
@@ -77,7 +77,7 @@ def reply(text, lang=None):
     """Answer small-talk, or return None if the brain has no answer."""
     lang = lang or language.detect(text)
     lower = text.strip().lower().strip("?.! ")
-    name = memory.recall("name")
+    name = memory.recall("name") or memory.recall("nama")
     suffix = (", " + name) if name else ""
 
     if lower in _GREETINGS or lower.startswith(
@@ -89,6 +89,14 @@ def reply(text, lang=None):
             "%s%s. Mama JARVIS. Oyata kohomada udaw karanna puluwan?"
             % (greet, suffix),
             "%s%s. I'm JARVIS. How can I help?" % (greet, suffix),
+        )
+    if lower in {"ow", "hari", "epa", "ok", "okay", "yes", "no",
+                 "ඔව්", "හරි", "එපා"}:
+        return language.pick(
+            lang,
+            "හරි%s. තව මොනවා හරි ඕනද?" % suffix,
+            "Hari%s. Thawa monawa hari oneda?" % suffix,
+            "Okay%s. Anything else?" % suffix,
         )
     if any(p in lower for p in _THANKS):
         return language.pick(
@@ -126,7 +134,8 @@ def reply(text, lang=None):
             "Mama hodai, sthuthi. Oya kohomada?",
             "I'm doing well, thanks. How are you?",
         )
-    if any(p in lower for p in _WHO_ARE_YOU):
+    if any(p in lower for p in _WHO_ARE_YOU) and not any(
+            p in lower for p in _WHAT_DO_YOU_DO):
         return language.pick(
             lang,
             "මම JARVIS, ඔබේ පෞද්ගලික සහායකයා. මගේ මතකය ඔබේමයි; "
