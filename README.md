@@ -145,6 +145,33 @@ kawadawath danna epa.
 - `data/` folder eka GitHub ekata yanne na (git-ignored).
 - `privacy` kiyala type karala JARVIS genma ahanna puluwan.
 
+## 5b. Voice + face lock (phone eke witharai)
+
+Chat page eke udin thiyena **🔒 Lock** button eken:
+
+- **Mage muhuna enroll karanna** — camera eken muhuna record karanawa.
+  Ita passe page eka open karaddi muhuna check karala witharak
+  athulata ganne (lock screen ekak enawa). Camera wada natnam
+  token eken unlock karanna puluwan.
+- **Mage katahada enroll karanna** — thathpara 3k katha karanna
+  ("Ayubowan JARVIS, mama Dulanjan"). Ita passe mic eken katha
+  karaddi oyage katahadeta witharak respond karanawa; wena
+  katahadak nam "Me katahada aduraganna ba" kiyanawa.
+  Type karana eka muhuna unlock unama wada.
+- **Enroll karapu ewa makanna** — data okkoma makala danawa.
+
+Wadagath: muhuna/katahada template data save wenne oyage phone
+browser ekema (localStorage) witharai. Cloud ekata ho server ekata
+yanne na, e nisa cloud restart unath enroll karapu eka nathi wenne
+na. Eth browser data clear kaloth ho wena phone ekakin awoth ayeth
+enroll karanna one.
+
+Meka experimental lock ekak: photo ekak ho katahada record ekak
+pennala rawattanna puluwan wenna ida thiyenawa, eliya/sadda anuwa
+samahara welawata oyawama aduraganna bari wenna puluwan.
+**Main security eka token eka thama** — eka kawadawath kawuruth
+ekka share karanna epa.
+
 ## 6. Self-healing (bug awoth)
 
 - Bug ekak awoth JARVIS crash wenne na; error eka
