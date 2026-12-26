@@ -69,7 +69,10 @@ def _empty():
             "proposals": [],
             # Kali agent jobs (core/kali.py): approval-gated queue
             # for Dulanjan's Kali computer in Sri Lanka.
-            "kali_jobs": [], "kali_agent": {}}
+            "kali_jobs": [], "kali_agent": {},
+            # Stage 2 documents (core/documents.py): plain text
+            # Dulanjan can download; permanent like history.
+            "documents": []}
 
 
 def _normalize(data):
@@ -86,7 +89,8 @@ def _is_empty(data):
     return not (data.get("facts") or data.get("notes")
                 or data.get("reminders") or data.get("learned")
                 or data.get("history") or data.get("proposals")
-                or data.get("kali_jobs"))
+                or data.get("kali_jobs")
+                or data.get("documents"))
 
 
 def _load_file():

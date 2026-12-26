@@ -23,7 +23,7 @@ still falls back to the existing search/teach routing.
 
 import json
 
-from core import clock, kali, memory, weather
+from core import clock, documents, kali, memory, weather
 from core.search import search as internet_search
 
 # Caps so a confused brain cannot stuff memory or queries.
@@ -159,6 +159,47 @@ TOOL_DEFINITIONS = [
         {},
         [],
     ),
+
+    _fn(
+        "create_document",
+        "Create a plain-text document (note, list, letter, plan) "
+        "Dulanjan asked for, saved in permanent memory with a "
+        "download card (.txt/.md) under the chat. Use when he asks "
+        "to write/make/save a document, note or list as a file. "
+        "Write the full content yourself in his language. Never "
+        "claim it was created unless the tool result says so; "
+        "tell him the document number and to download from the card.",
+        {"title": {"type": "string",
+                   "description": "Short document title"},
+         "content": {"type": "string",
+                     "description": "Full plain-text content"}},
+        ["title", "content"],
+    ),
+    _fn(
+        "list_documents",
+        "List Dulanjan's saved documents (number, title, size). "
+        "Use when he asks what documents/files he has.",
+        {},
+        [],
+    ),
+    _fn(
+        "read_document",
+        "Read one saved document by its number. Use when he asks "
+        "to see/open a document or asks about its content.",
+        {"document_id": {"type": "integer",
+                         "description": "Document number"}},
+        ["document_id"],
+    ),
+    _fn(
+        "append_document",
+        "Append plain text to an existing saved document by "
+        "number, when Dulanjan asks to add to it.",
+        {"document_id": {"type": "integer",
+                         "description": "Document number"},
+         "text": {"type": "string",
+                  "description": "Text to append"}},
+        ["document_id", "text"],
+    ),
 ]
 
 TOOL_NAMES = [tool["function"]["name"] for tool in TOOL_DEFINITIONS]
@@ -293,6 +334,52 @@ def _get_kali_status(args, lang):
             "status_text": kali.status_text(lang)}
 
 
+def _create_document(args, lang):
+    try:
+        doc = documents.create_document(args.get("title"),
+                                        args.get("content"))
+    except documents.DocumentError as exc:
+        return {"created": False, "error": str(exc)}
+    return {"created": True, "document_id": doc["id"],
+            "title": doc["title"], "chars": len(doc["content"]),
+            "note": "Saved in permanent memory. A download card "
+                    "(.txt/.md) is under the chat; 'documents "
+                    "balanna' lists documents, 'document %d "
+                    "balanna' reads this one." % doc["id"]}
+
+
+def _list_documents(args, lang):
+    docs = [documents.public_view(d)
+            for d in documents.all_documents()]
+    return {"documents": docs, "count": len(docs)}
+
+
+def _read_document(args, lang):
+    try:
+        doc_id = int(args.get("document_id"))
+    except (TypeError, ValueError):
+        return {"error": "document_id one"}
+    doc = documents.get_document(doc_id)
+    if doc is None:
+        return {"found": False,
+                "note": "No document with that number. Say so; "
+                        "list_documents shows real ones."}
+    return {"found": True,
+            "document": documents.public_view(doc, with_content=True)}
+
+
+def _append_document(args, lang):
+    try:
+        doc = documents.append_document(int(args.get("document_id")),
+                                        args.get("text"))
+    except (TypeError, ValueError):
+        return {"error": "document_id one"}
+    except documents.DocumentError as exc:
+        return {"appended": False, "error": str(exc)}
+    return {"appended": True, "document_id": doc["id"],
+            "title": doc["title"], "chars": len(doc["content"])}
+
+
 _HANDLERS = {
     "search_internet": _search_internet,
     "get_weather": _get_weather,
@@ -304,6 +391,10 @@ _HANDLERS = {
     "create_proposal": _create_proposal,
     "request_kali_tool": _request_kali_tool,
     "get_kali_status": _get_kali_status,
+    "create_document": _create_document,
+    "list_documents": _list_documents,
+    "read_document": _read_document,
+    "append_document": _append_document,
 }
 
 

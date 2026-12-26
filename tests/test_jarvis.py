@@ -29,7 +29,8 @@ os.environ.pop("JARVIS_API_KEY", None)
 # Tests never hit the real internet; search tests mock it.
 os.environ["JARVIS_SEARCH"] = "off"
 
-from core import (brain, clock, commands, health, kali, language,
+from core import (brain, clock, commands, documents, health,
+                  kali, language,
                   memory,
                   model, proposals, search, stt, tools, tts,
                   weather)  # noqa: E402
@@ -950,7 +951,7 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertLess(html.index('id="proposals"'),
                         html.index('id="form"'))
         # Cards rebuild every load (Kali cards kept separate).
-        self.assertIn("querySelectorAll('.proposal:not(.kaliCard)')",
+        self.assertIn("querySelectorAll('.proposal:not(.kaliCard):not(.documentCard)')",
                       html)
         self.assertNotIn("shownProposals", html)
 
@@ -1850,10 +1851,12 @@ class TestStage1Tools(unittest.TestCase):
              "remember_fact",
              "recall_facts", "add_reminder", "list_reminders",
              "create_proposal", "request_kali_tool",
-             "get_kali_status"])
+             "get_kali_status", "create_document",
+             "list_documents", "read_document",
+             "append_document"])
         for name in ("publish_post", "send_message", "delete",
                      "approve_proposal", "approve_kali_job",
-                     "run_shell"):
+                     "delete_document", "run_shell"):
             result = json.loads(tools.execute_tool(name, {}))
             self.assertIn("unknown tool", result["error"])
 
@@ -2019,6 +2022,112 @@ class TestKaliAgentQueue(unittest.TestCase):
             httpd.shutdown()
             os.environ.pop("JARVIS_TOKEN", None)
             os.environ.pop("JARVIS_KALI_TOKEN", None)
+
+
+class TestStage2Documents(unittest.TestCase):
+    """Documents: brain creates, chat lists/reads, token download."""
+
+    def setUp(self):
+        data = memory._load()
+        data["documents"] = []
+        memory._save(data)
+
+    def test_brain_tool_creates_document(self):
+        result = json.loads(tools.execute_tool(
+            "create_document",
+            {"title": "Gym plan",
+             "content": "Monday: chest\nTuesday: legs"}))
+        self.assertTrue(result["created"])
+        doc = documents.get_document(result["document_id"])
+        self.assertEqual(doc["title"], "Gym plan")
+        self.assertIn("Tuesday: legs", doc["content"])
+        listed = json.loads(tools.execute_tool("list_documents", {}))
+        self.assertEqual(listed["count"], 1)
+        read = json.loads(tools.execute_tool(
+            "read_document", {"document_id": doc["id"]}))
+        self.assertIn("Monday: chest",
+                      read["document"]["content"])
+        appended = json.loads(tools.execute_tool(
+            "append_document",
+            {"document_id": doc["id"], "text": "Wednesday: rest"}))
+        self.assertTrue(appended["appended"])
+        self.assertIn("Wednesday: rest",
+                      documents.get_document(doc["id"])["content"])
+
+    def test_chat_commands_exact_phrases(self):
+        doc = documents.create_document("Shopping list", "Rice\nEggs")
+        reply = handle("documents balanna")
+        self.assertIn("Shopping list", reply)
+        self.assertIn("#%d" % doc["id"], reply)
+        reply = handle("document %d balanna" % doc["id"])
+        self.assertIn("Rice", reply)
+        self.assertIn("Download", reply)
+        self.assertIn("document ekak na",
+                      handle("document 999 balanna"))
+
+    def test_caps_and_plain_text(self):
+        with self.assertRaises(documents.DocumentError):
+            documents.create_document("", "content")
+        with self.assertRaises(documents.DocumentError):
+            documents.create_document("Title", "  ")
+        doc = documents.create_document(
+            "T" * 500, "a\x00b" + "x" * 30000)
+        self.assertLessEqual(len(doc["title"]),
+                             documents.MAX_TITLE_LEN)
+        self.assertLessEqual(len(doc["content"]),
+                             documents.MAX_CONTENT_LEN)
+        self.assertNotIn("\x00", doc["content"])
+        with self.assertRaises(documents.DocumentError):
+            documents.append_document(doc["id"], "more text")
+        self.assertEqual(documents.filename(doc, "md").rsplit(".", 1)[1],
+                         "md")
+        self.assertNotIn("/", documents.filename(
+            {"id": 1, "title": "../../etc/passwd"}, "txt"))
+
+    def test_download_endpoint_requires_token(self):
+        import server as server_module
+        doc = documents.create_document("Letter", "Ayubowan Dulanjan")
+        os.environ["JARVIS_TOKEN"] = "main-token"
+        httpd = server_module.make_server("127.0.0.1", 0)
+        thread = threading.Thread(target=httpd.serve_forever,
+                                  daemon=True)
+        thread.start()
+        base = "http://127.0.0.1:%d" % httpd.server_address[1]
+
+        def call(path, token=None):
+            req = urllib.request.Request(base + path)
+            if token:
+                req.add_header("Authorization", "Bearer " + token)
+            try:
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    return resp.status, json.loads(
+                        resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                return exc.code, json.loads(
+                    exc.read().decode("utf-8"))
+
+        try:
+            status, _ = call("/api/documents/%d" % doc["id"])
+            self.assertEqual(status, 401)
+            status, _ = call("/api/documents")
+            self.assertEqual(status, 401)
+            status, data = call("/api/documents/%d" % doc["id"],
+                                token="main-token")
+            self.assertEqual(status, 200)
+            self.assertEqual(data["document"]["content"],
+                             "Ayubowan Dulanjan")
+            self.assertTrue(
+                data["document"]["filename_txt"].endswith(".txt"))
+            self.assertTrue(
+                data["document"]["filename_md"].endswith(".md"))
+            status, data = call("/api/documents", token="main-token")
+            self.assertEqual(data["documents"][0]["title"], "Letter")
+            self.assertNotIn("content", data["documents"][0])
+            status, _ = call("/api/documents/999", token="main-token")
+            self.assertEqual(status, 404)
+        finally:
+            httpd.shutdown()
+            os.environ.pop("JARVIS_TOKEN", None)
 
 
 if __name__ == "__main__":

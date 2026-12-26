@@ -24,7 +24,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from core import kali, proposals
+from core import documents, kali, proposals
 from core.engine import respond
 from core.stt import SpeechUnavailable, transcribe_bytes
 
@@ -104,6 +104,34 @@ class Handler(BaseHTTPRequestHandler):
                                       -(j["id"] or 0)))
             self._send_json(200, {"jobs": items,
                                   "agent": kali.agent_status()})
+        elif path == "/api/documents":
+            # Document cards (main token only, like proposals).
+            if not self._authorized():
+                self._send_json(401,
+                                {"error": "unauthorized - token one"})
+                return
+            items = [documents.public_view(d)
+                     for d in documents.all_documents()]
+            items.sort(key=lambda d: -(d["id"] or 0))
+            self._send_json(200, {"documents": items})
+        elif path.startswith("/api/documents/"):
+            # GET /api/documents/<id> - full document for the
+            # download card. Token in header only, never in URL.
+            if not self._authorized():
+                self._send_json(401,
+                                {"error": "unauthorized - token one"})
+                return
+            tail = path[len("/api/documents/"):]
+            doc = (documents.get_document(int(tail))
+                   if tail.isdigit() else None)
+            if doc is None:
+                self._send_json(404,
+                                {"error": "document eka na"})
+                return
+            view = documents.public_view(doc, with_content=True)
+            view["filename_txt"] = documents.filename(doc, "txt")
+            view["filename_md"] = documents.filename(doc, "md")
+            self._send_json(200, {"document": view})
         elif path == "/health":
             self._send_json(200, {"status": "ok", "service": "jarvis"})
         elif path in {"/", "/index.html"}:

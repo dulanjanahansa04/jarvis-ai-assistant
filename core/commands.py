@@ -10,7 +10,7 @@ import socket
 import webbrowser
 
 from core import (brain, clock, health, language, memory, model,
-                  kali, proposals, search, weather, wifi)
+                  documents, kali, proposals, search, weather, wifi)
 
 SITES = {
     "google": "https://www.google.com",
@@ -39,6 +39,8 @@ HELP = {
   kali jobs බලන්න         - Kali agent එකයි jobs ටිකයි බලන්න
   kali job <අංකය> allow karanna - Kali job එක approve කරන්න
   kali job <අංකය> epa     - Kali job එක reject කරන්න
+  documents බලන්න          - හදපු documents බලන්න
+  document <අංකය> බලන්න   - document එකක් බලන්න/download කරන්න
   සටහන <text>             - සටහනක් දාන්න
   සටහන්                    - සටහන් බලන්න
   මතක් කරන්න <text>       - reminder එකක් දාන්න
@@ -70,6 +72,8 @@ HELP = {
   kali jobs balanna        - Kali agent ekai jobs tikai balanna
   kali job <ankaya> allow karanna - Kali job eka approve karanna
   kali job <ankaya> epa    - Kali job eka reject karanna
+  documents balanna        - hadapu documents balanna
+  document <ankaya> balanna - document ekak balanna/download karanna
   satahana <text>          - satahanak danna
   satahan                  - satahan balanna
   mathak karanna <text>    - reminder ekak danna
@@ -107,6 +111,8 @@ Ithiri siyalla internet nathuwath wada karanawa.""",
   kali jobs                - Kali agent status and jobs
   kali job <number> allow karanna - approve a Kali job
   kali job <number> epa    - reject a Kali job
+  documents                - see saved documents
+  document <number>        - read/download a document
   status                   - check if internet is available
   diagnose                 - self-check and safe auto-repair
   model                    - which AI model is plugged in
@@ -1132,6 +1138,22 @@ def handle(command):
         r"reject karanna|cancel karanna)$", cmd)
     if match:
         return kali.reject_job(int(match.group(1)), lang)
+
+
+    # --- Stage 2 documents: list/read saved files ---
+    if cmd in {"documents", "documents balanna", "document balanna",
+               "documents බලන්න", "show documents", "files balanna"}:
+        return documents.list_text(lang)
+    match = re.match(
+        r"document\s+#?(\d+)(?:\s+eka)?\s*(?:balanna|බලන්න)?$",
+        cmd)
+    if match:
+        doc = documents.get_document(int(match.group(1)))
+        if doc is None:
+            return pick("ඒ අංකයේ document එකක් නැහැ.",
+                        "E ankaye document ekak na.",
+                        "There is no document with that number.")
+        return documents.read_text(doc, lang)
 
     # --- learned answers: what Dulanjan taught beats guessing ---
     learned = memory.find_learned(text)

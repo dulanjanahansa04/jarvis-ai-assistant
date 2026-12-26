@@ -57,6 +57,10 @@
   .kaliCard { background:#2a2113; border:2px solid #d49a1b; }
   .kaliCard h3 { color:#ffd479; }
   .kaliCard .files { color:#e8d9b0; }
+  .documentCard { background:#10233a; border:2px solid #1b7fd4; }
+  .documentCard h3 { color:#7fd4ff; }
+  .documentCard .files { color:#b9d9f2; }
+  .documentCard .download { flex:1; background:#1b7fd4; font-weight:600; }
   .proposal .reject { flex:1; background:#8c2f39; font-weight:600; }
   #tokenModal { display:none; position:fixed; inset:0; z-index:100;
                 background:rgba(4,10,20,.82); align-items:center;
@@ -216,6 +220,7 @@ async function send(message) {
   speakOut(reply);
   loadProposals();  // a feature request may have made a proposal card
   loadKaliJobs();   // a Kali request may have made a job card
+  loadDocuments();  // a document may have been created
 }
 
 /* ---------- Self-update proposal cards (Dulanjan approves) ----------
@@ -252,7 +257,7 @@ async function loadProposals() {
   // Rebuild every time, in the fixed box directly above the
   // message input: a card buried in chat scroll (and never
   // re-shown) was invisible to Dulanjan (2026-12-26 screenshot).
-  proposalsBox.querySelectorAll('.proposal:not(.kaliCard)')
+  proposalsBox.querySelectorAll('.proposal:not(.kaliCard):not(.documentCard)')
     .forEach(el => el.remove());
   (data.proposals || [])
     .filter(p => p.status === 'pending')
@@ -387,6 +392,69 @@ function showKaliCard(j) {
   reject.addEventListener('click', () => decide('reject'));
   row.appendChild(approve);
   row.appendChild(reject);
+  div.appendChild(row);
+  proposalsBox.appendChild(div);
+}
+
+
+/* ---------- Stage 2 document cards (download .txt/.md) ----------
+   Documents live in permanent memory; the card fetches content
+   with the token header and saves it as a blob, so the token
+   never appears in a download URL. */
+async function loadDocuments() {
+  if (!token) return;
+  let data;
+  try {
+    const res = await proposalFetch('/api/documents');
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (e) { return; }
+  document.querySelectorAll('.documentCard').forEach(el => el.remove());
+  (data.documents || []).slice(0, 5).forEach(showDocumentCard);
+}
+
+function showDocumentCard(d) {
+  const div = document.createElement('div');
+  div.className = 'msg proposal documentCard';
+  const title = document.createElement('h3');
+  title.textContent = '📄 Document #' + d.id + ': ' + d.title;
+  div.appendChild(title);
+  const meta = document.createElement('p');
+  meta.className = 'files';
+  meta.textContent = d.chars + ' chars' +
+    (d.updated ? ' · ' + String(d.updated).slice(0, 10) : '');
+  div.appendChild(meta);
+  const row = document.createElement('div');
+  row.className = 'row';
+  ['txt', 'md'].forEach(ext => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'download';
+    btn.textContent = '⬇️ Download .' + ext;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const res = await proposalFetch('/api/documents/' + d.id);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.document) throw new Error('load');
+        const doc = data.document;
+        const blob = new Blob([doc.content || ''],
+          { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = ext === 'md' ? doc.filename_md : doc.filename_txt;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      } catch (e) {
+        add('jarvis', 'Document eka download karanna bari una. Ayeth try karanna.');
+      }
+      btn.disabled = false;
+    });
+    row.appendChild(btn);
+  });
   div.appendChild(row);
   proposalsBox.appendChild(div);
 }
@@ -922,6 +990,7 @@ function listenCommand(Rec, lang) {
 add('jarvis', "Ayubowan! Mama JARVIS. 'udaw' kiyala type karanna, nathnam mic eka obala katha karanna.");
 loadProposals();  // pending approval cards from earlier sessions
 loadKaliJobs();   // pending Kali job cards too
+loadDocuments();  // saved document download cards
 </script>
 </body>
 </html>

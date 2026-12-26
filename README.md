@@ -440,6 +440,25 @@ agent eka main `JARVIS_TOKEN` eka use karanawa (simple, eth
 wenama token eka arakshawa wadi).
 
 
+## 5h. Stage 2 documents: JARVIS file hadala denawa
+
+JARVIS ta document ekak, note ekak, list ekak hadanna kiuwama
+eya eka permanent memory eke save karanawa (cloud restart unath
+nathi wenne na). Chat eka yata nil paata card ekak enawa -
+eken `.txt` hari `.md` hari widiyata phone ekata download
+karaganna puluwan.
+
+- "documents balanna" - hadapu documents list eka
+- "document 1 balanna" - document eka kiyawanna
+- JARVIS ta "eka document ekata meka add karanna" kiuwama
+  append karannath puluwan
+- Plain text witharai, document 100k, ekak chars 20000k wenakan
+- Delete karana tool ekak na - document makana eka oyage
+  theeranayak, JARVIS thaniyama makanne na
+- Download ekata token eka one (chat ekata wage); token eka
+  download link eke yanne na
+
+
 ## 6. Self-healing (bug awoth)
 
 - Bug ekak awoth JARVIS crash wenne na; error eka
@@ -466,7 +485,8 @@ core/model.py     model interface eka (plug karanna)
 core/models/      rwkv.py / gpt4all.py / api.py (Groq free/DeepSeek) / rule.py
 core/memory.py    permanent memory + katha history (Postgres/file)
 core/proposals.py self-update proposals (Dulanjan approve kaloth witharai apply)
-core/tools.py     Stage 1 tools (weather/search/time/memory/reminders/proposal/kali)
+core/tools.py     Stage 1+2 tools (weather/search/time/memory/reminders/proposal/kali/documents)
+core/documents.py Stage 2 documents (permanent, download .txt/.md)
 core/kali.py      Kali job queue (Dulanjan approve kaloth witharai run)
 kali_agent.py     Lankawe Kali computer eke agent eka (outbound poll)
 core/weather.py   live weather (Open-Meteo + wttr.in fallback, keyless)
