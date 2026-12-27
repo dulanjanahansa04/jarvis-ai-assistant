@@ -324,6 +324,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         signature = self.headers.get("X-Hub-Signature-256", "")
         if not whatsapp.valid_signature(raw, signature):
+            print("whatsapp bad signature", flush=True)
             self._send_json(403, {"error": "bad signature"})
             return
         try:
@@ -331,6 +332,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             self._send_json(400, {"error": "send JSON"})
             return
+        print("whatsapp webhook received", flush=True)
         threading.Thread(
             target=whatsapp.process_payload,
             args=(payload, respond), daemon=True).start()
