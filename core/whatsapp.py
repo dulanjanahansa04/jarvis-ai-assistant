@@ -343,7 +343,9 @@ def process_payload(payload, responder, sender=None):
         try:
             sender(message["from"], reply)
             summary["replied"] += 1
-        except (WhatsAppNotConfigured, WhatsAppSendError):
+            print("whatsapp reply sent", flush=True)
+        except (WhatsAppNotConfigured, WhatsAppSendError) as e:
+            print("whatsapp reply failed:", e, flush=True)
             # The webhook still acks 200 to Meta (retrying will
             # not fix a missing token); diagnose shows the state.
             summary["failed"] += 1
