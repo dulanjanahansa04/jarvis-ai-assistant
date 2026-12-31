@@ -1,14 +1,10 @@
-# Gmail integration tool for JARVIS
+# Google Gmail API integration for JARVIS
 import os
 
-def get_inbox():
-    token = os.environ.get("GMAIL_TOKEN")
-    if not token:
-        return "Gmail token not configured in environment variables."
-    return "Fetching Gmail messages... (Integration active)"
+def is_configured():
+    return bool(os.getenv("GMAIL_CLIENT_ID") and os.getenv("GMAIL_CLIENT_SECRET"))
 
-def send_message(to, subject, body):
-    token = os.environ.get("GMAIL_TOKEN")
-    if not token:
-        return "Gmail token not configured."
-    return f"Email sent to {to} with subject '{subject}'."
+def get_status(lang="en"):
+    if is_configured():
+        return "Gmail API is configured and ready."
+    return "Gmail API is not configured. Set GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET."
