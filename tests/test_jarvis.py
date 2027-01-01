@@ -1020,16 +1020,16 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertEqual(proposals.get_proposal(2)["status"],
                          "rejected")
         self.assertIn("#1", handle("proposals balanna."))
-        # Card lives in a fixed box above the message input and
-        # is rebuilt (not shown-once) on every load.
+        # Card lives in the bottom sheet (not inline in chat)
+        # and is rebuilt (not shown-once) on every load.
         html = pathlib.Path("web/index.html").read_text(
             encoding="utf-8")
         self.assertIn('<div id="proposals"></div>', html)
-        self.assertLess(html.index('id="proposals"'),
-                        html.index('id="form"'))
+        self.assertLess(html.index('id="form"'),
+                        html.index('id="proposals"'))
         # Cards rebuild every load (Kali cards kept separate).
-        self.assertIn("querySelectorAll('.proposal:not(.kaliCard):not(.documentCard):not(.actionCard)')",
-                      html)
+        self.assertIn("proposalsBox.innerHTML = '';", html)
+        self.assertIn("scheduledBox.innerHTML = '';", html)
         self.assertNotIn("shownProposals", html)
 
     def test_allow_wording_variants_actually_approve(self):
@@ -1052,8 +1052,9 @@ class TestSelfUpdateProposals(unittest.TestCase):
         # Status questions answer from real data, never re-decide.
         self.assertIn("#1 [approved_awaiting_token]",
                       handle("proposals status monawada"))
-        self.assertIn("#2 [approved_awaiting_token]",
-                      handle("ai proposal 2 allow une naththe"))
+        why = handle("ai proposal 2 allow une naththe")
+        self.assertIn("Proposal #2", why)
+        self.assertIn("allow wela iwarai", why)
 
     def test_allow_both_bare_and_duplicate_guard(self):
         self._make()
@@ -1072,6 +1073,119 @@ class TestSelfUpdateProposals(unittest.TestCase):
         handle("proposal dekama allow karanna")
         self.assertEqual(proposals.pending_proposals(), [])
 
+    def test_pending_list_and_applied_allow_explanations(self):
+        # Live bugs 2027-01-02 after Gmail #7/#8 applied:
+        # pending list dumped applied/rejected, "ai allow une
+        # naththe" only listed, "ow allow karanna" with nothing
+        # pending got the generic unknown reply.
+        self._make()
+        proposals.create_proposal(
+            "Wena tool eka", "e",
+            [{"path": "core/wena.py", "content": "x = 1\n"}])
+        proposals._update(1, status="applied",
+                          commit_sha="abcdef123456")
+        # Pending list filters: only #2, never applied #1.
+        listing = handle("pending proposals monawada")
+        self.assertIn("#2 [pending] Wena tool eka", listing)
+        self.assertNotIn("#1", listing)
+        self.assertNotIn("applied", listing)
+        # Why-question explains the allow DID work + applied.
+        for phrase in ("ai proposal 1 allow une naththe",
+                       "proposal 1 ai allow une naththe"):
+            why = handle(phrase)
+            self.assertIn("allow wela", why, phrase)
+            self.assertIn("apply wela iwarai", why, phrase)
+            self.assertIn("abcdef1", why, phrase)
+            self.assertNotIn("[applied]", why, phrase)
+        # Decide the last pending one, then nothing is pending.
+        proposals._update(2, status="applied",
+                          commit_sha="1234567abc")
+        for phrase in ("pending proposals monawada",
+                       "pending proposals balanna",
+                       "pending proposal thiyenawada"):
+            reply = handle(phrase)
+            self.assertIn("Pending proposals mukuth na", reply,
+                          phrase)
+            self.assertNotIn("#1", reply, phrase)
+            self.assertNotIn("[applied]", reply, phrase)
+        # Bare why with no proposal word explains latest applied.
+        why = handle("ai allow une naththe")
+        self.assertIn("Proposal #2", why)
+        self.assertIn("apply wela iwarai", why)
+        # "Ow allow" with none pending: applied explanation,
+        # no generic unknown, no offer to approve again.
+        for phrase in ("ow allow karanna", "allow karanna",
+                       "proposal okkoma allow karanna",
+                       "proposal allow karanna"):
+            reply = handle(phrase)
+            self.assertIn("Pending proposals mukuth na", reply,
+                          phrase)
+            self.assertIn("apply wela iwarai", reply, phrase)
+            self.assertNotIn("therenne na", reply, phrase)
+            self.assertNotIn("<ankaya> allow", reply, phrase)
+        self.assertEqual(proposals.pending_proposals(), [])
+
+    def test_gmail_stub_context_honest_no_history_dump(self):
+        # Screenshot 2027-01-02 02:45: after "api eka set
+        # karaganna" / "full access enawada" / "ow danna", he
+        # asked "Ithin kalin hadapu ekenwath thama wadak une
+        # nane?" and JARVIS dumped history/proposal/facts
+        # instead of admitting Gmail is only a stub.
+        item = proposals.create_proposal(
+            "Google Gmail API Integration and OAuth2 Setup", "e",
+            [{"path": "core/gmail.py", "content": "import os\n"}],
+            request="gmail api hadanna")
+        proposals._update(item["id"], status="applied",
+                          commit_sha="abcdef123456")
+        memory.remember("kamathima kama", "kottu")
+        for user in ("Ithin api eka oya set karaganna.",
+                     "Eka karata passe oyata full access eka "
+                     "enawada?", "Ow danna."):
+            memory.add_history(user, "(reply)")
+        # API set: cannot self-setup, consent + secure env,
+        # no secrets in chat, stub truth.
+        reply = handle("Ithin api eka oya set karaganna.")
+        self.assertIn("thaniyama API eka set karaganna ba", reply)
+        self.assertIn("OAuth consent", reply)
+        self.assertIn("chat eke password/key ewanna epa", reply)
+        self.assertIn("stub", reply)
+        self.assertIn("Gmail access mukuth na", reply)
+        # Full access: no, scope only, no password/account.
+        reply = handle("Eka karata passe oyata full access eka "
+                       "enawada?")
+        self.assertIn("full access ekak enne na", reply)
+        self.assertIn("scope eka witharai", reply)
+        self.assertIn("Gmail access mukuth na", reply)
+        self.assertNotIn("Api kalin katha kale", reply)
+        # "Ow danna" in this context: go-ahead, but honest
+        # that JARVIS cannot put/set it up alone.
+        reply = handle("Ow danna.")
+        self.assertIn("thaniyama API eka set karaganna ba", reply)
+        self.assertNotIn("therenne na", reply)
+        # The screenshot question itself: admit no work yet,
+        # stub only - never a history/proposal/facts dump.
+        reply = handle("Ithin kalin hadapu ekenwath thama wadak "
+                       "une nane?")
+        self.assertIn("aththa ekai", reply)
+        self.assertIn("stub", reply)
+        self.assertIn("Gmail access mukuth na", reply)
+        self.assertIn("OAuth setup", reply)
+        for dump in ("Api kalin katha kale", "Code proposals:",
+                     "Mathaka thiyagath dewal", "kottu"):
+            self.assertNotIn(dump, reply)
+        # Explicit Gmail status variants get the same truth.
+        for phrase in ("gmail access thiyenawada",
+                       "gmail eka thama wada karanne nadda",
+                       "mage gmail balanna puluwanda"):
+            reply = handle(phrase)
+            self.assertIn("Gmail access mukuth na", reply, phrase)
+            self.assertNotIn("Api kalin katha kale", reply, phrase)
+        # True recall still recalls; bare "ow danna" with no
+        # Gmail context is not hijacked into a Gmail answer.
+        self.assertIn("mathakai", handle("kalin monada kare"))
+        memory.clear_history()
+        self.assertNotIn("Gmail", handle("ow danna"))
+
     def test_stale_save_cannot_resurrect_pending(self):
         # A thread that loaded memory before Approve and saves
         # after must not flip the decision back to pending.
@@ -1087,50 +1201,154 @@ class TestSelfUpdateProposals(unittest.TestCase):
                          "approved_awaiting_token")
 
     def test_muse_style_chat_interface(self):
-        # Dulanjan asked for a Muse-like interface (IMG_2279):
-        # dark theme, avatar + status header, chat bubbles,
-        # pill input with + / mic / send, cards kept.
+        # Dulanjan screenshot 2027-01-02: JARVIS interface like
+        # Muse's - centered avatar/name/status on top, clean
+        # chat (plain JARVIS text, green user bubble), dashed
+        # option buttons, pill composer at the bottom.
         html = pathlib.Path("web/index.html").read_text(
             encoding="utf-8")
-        for marker in ('class="avatar"', 'id="statusText"',
-                       'id="plusBtn"', 'id="quickBar"',
-                       'id="sendBtn"', 'placeholder="Message"',
-                       "miniAvatar", "setStatus('Hithanawa...')"):
+        for marker in ('class="headCenter"', 'class="avatar"',
+                       'id="statusText"', 'id="plusBtn"',
+                       'id="quickBar"', 'id="sendBtn"',
+                       'placeholder="Message"', "miniAvatar",
+                       "setStatus('Hithanawa...')",
+                       ".me { background:#5c7a3d;",
+                       ".jarvis { background:transparent;",
+                       "border:1.5px dashed #4a4a55"):
             self.assertIn(marker, html)
+        # Header order: lock | centered avatar/name | voice.
+        self.assertLess(html.index('id="lockToggle"'),
+                        html.index('class="avatar"'))
+        self.assertLess(html.index('class="avatar"'),
+                        html.index('id="speak"'))
         # All existing functions remain wired.
         for marker in ('id="lockToggle"', 'id="speak"',
                        'id="mic"', 'id="tokenModal"',
                        '<div id="proposals"></div>'):
             self.assertIn(marker, html)
-        self.assertLess(html.index('id="proposals"'),
-                        html.index('id="form"'))
+        # Approvals are a bottom sheet after the composer/nav,
+        # not inline in the chat (video 2027-01-02).
+        self.assertLess(html.index('id="form"'),
+                        html.index('id="bottomNav"'))
+        self.assertLess(html.index('id="bottomNav"'),
+                        html.index('id="proposals"'))
 
     def test_cards_never_cover_message_input(self):
-        # Card pile-up (document + action + proposal + Kali) must
-        # stay in a capped scrollable strip: chat shrinks, the
-        # pill input is never pushed off or covered.
+        # Dulanjan video 2027-01-02: Approvals history is a
+        # Muse-style BOTTOM SHEET, not inline in the chat.
+        # Bottom nav icons open it, it slides up over the
+        # chat, and dragging the handle down / tapping Chat
+        # or the backdrop slides it back down to the chat.
         html = pathlib.Path("web/index.html").read_text(
             encoding="utf-8")
-        self.assertIn("max-height:min(38dvh,340px)", html)
-        self.assertIn("overscroll-behavior:contain", html)
-        self.assertIn("#proposals:not(:empty) "
-                      "{ padding:10px 12px 10px; }", html)
-        self.assertIn("flex:1 1 auto; min-height:0", html)  # #chat
+        self.assertIn('<main id="scrollWrap">', html)
+        # Chat scroll area holds ONLY the chat.
+        chat_area = html[html.index('<main id="scrollWrap">'):
+                         html.index('</main>')]
+        self.assertIn('id="chat"', chat_area)
+        self.assertNotIn('id="proposals"', chat_area)
+        self.assertNotIn('Approvals history', chat_area)
+        # Sheet: fixed bottom, hidden below, slides up.
+        for marker in ('id="cardsWrap"', 'id="sheetBackdrop"',
+                       'id="sheetDrag"', 'class="sheetHandle"',
+                       "transform:translateY(105%)",
+                       "#cardsWrap.open { transform:translateY(0);",
+                       "transition:transform .34s",
+                       "function openSheet(tab)",
+                       "function closeSheet()",
+                       "sheetBackdrop.addEventListener('click', "
+                       "closeSheet)",
+                       "document.getElementById('navChat')"
+                       ".addEventListener('click', closeSheet)"):
+            self.assertIn(marker, html)
+        # Drag handle follows finger, snaps shut past 90px.
+        for marker in ("drag.addEventListener('pointerdown'",
+                       "drag.addEventListener('pointermove'",
+                       "drag.addEventListener('pointerup'",
+                       "if (dy > 90) closeSheet()",
+                       "touch-action:none"):
+            self.assertIn(marker, html)
+        # Bottom nav + segmented sheet tabs (Muse style,
+        # adapted: Scheduled/Approvals/Profile/Inbox).
+        for marker in ('id="bottomNav"', 'id="navChat"',
+                       'data-open-tab="scheduled"',
+                       'data-open-tab="approvals"',
+                       'data-open-tab="inbox"',
+                       'data-open-tab="profile"',
+                       'id="sheetTabs"',
+                       'data-tab="scheduled"',
+                       'data-tab="approvals"',
+                       'data-tab="profile"',
+                       'data-tab="inbox"',
+                       'id="panel-scheduled"',
+                       'id="panel-approvals"',
+                       'id="panel-profile"',
+                       'id="panel-inbox"',
+                       'id="approvalsBadge"',
+                       "function setSheetTab(tab)"):
+            self.assertIn(marker, html)
+        # Cards go to their tab boxes, never the chat.
+        self.assertIn("proposalsBox.appendChild(card.div)", html)
+        self.assertIn("scheduledBox.appendChild(card.div)", html)
+        self.assertEqual(
+            html.count("inboxBox.appendChild(card.div)"), 2)
+        self.assertNotIn("chat.appendChild(card.div)", html)
+        # New approval slides the sheet up; page-open ones
+        # only set the badge.
+        self.assertIn("function notePending(loader, keys, tab)",
+                      html)
+        self.assertIn("if (fresh) openSheet(tab);", html)
+        self.assertIn("function refreshBadge()", html)
+        # No clipped capped strip, composer/nav never covered
+        # by inline cards.
+        self.assertNotIn("max-height:min(38dvh,340px)", html)
+        self.assertNotIn("#cardsWrap:has(#proposals:empty)", html)
         self.assertIn("form { flex:0 0 auto;", html)
-        # Scroll inside the strip, never the whole page.
-        self.assertNotIn("proposalsBox.scrollIntoView", html)
-        self.assertIn("proposalsBox.scrollTop = "
-                      "proposalsBox.scrollHeight", html)
-        # Compact document/action cards, draft text collapsed,
-        # at most 3 of each shown at once.
-        self.assertIn(".documentCard,.actionCard "
-                      "{ padding:10px 12px; }", html)
+        self.assertIn("scrollWrap.scrollTop = "
+                      "scrollWrap.scrollHeight", html)
+        self.assertNotIn("proposalsBox.scrollTop", html)
+        # Tidy labelled cards, big touch buttons, draft text
+        # collapsed, at most 3 document/action cards at once.
+        for marker in ('Approvals history', "approvalCard",
+                       "approvalIcon", "approvalMeta",
+                       "detailsTable", "expandBtn",
+                       ".proposal .row button { flex:1 1 130px; "
+                       "min-height:50px;"):
+            self.assertIn(marker, html)
         self.assertIn("summary.textContent = 'Draft eka balanna'",
                       html)
         self.assertIn("(data.documents || []).slice(-3)", html)
         self.assertIn(".slice(0, 3).forEach(showActionCard)", html)
-        self.assertLess(html.index('id="proposals"'),
-                        html.index('id="form"'))
+
+    def test_approvals_history_card_style(self):
+        # Dulanjan screenshot 2027-01-02 (Approvals history):
+        # icon tile, bold title, grey description, allowed/
+        # waiting time, chevron expands a details table.
+        html = pathlib.Path("web/index.html").read_text(
+            encoding="utf-8")
+        for marker in ('<div id="cardsLabel">Approvals history</div>',
+                       "function approvalCard(opts)",
+                       "function approvalMeta(status, created, decided)",
+                       "function relTime(stamp)",
+                       "'Waiting for approval'", "'Allowed'",
+                       "expand.setAttribute('aria-expanded'",
+                       "detailsBox.hidden = !open",
+                       "className = 'detailsTable'",
+                       "Perform this action on your JARVIS code",
+                       "Run this job on your Kali computer",
+                       "Download this document",
+                       "Perform this action for you"):
+            self.assertIn(marker, html)
+        # Decided history is shown (latest 3 proposals), not
+        # only pending; decided time reaches the card.
+        self.assertIn(".slice(-3).reverse()", html)
+        self.assertIn("approvalMeta(p.status, p.created, p.decided)",
+                      html)
+        src = pathlib.Path("core/proposals.py").read_text(
+            encoding="utf-8")
+        self.assertIn('"decided": proposal.get("decided", "")', src)
+        # Approve/Reject only on pending cards.
+        self.assertIn("if (pending) {", html)
 
     def test_jarvis_bubbles_render_safe_markdown(self):
         # Brain replies use **bold**, lists and `code`; bubbles
@@ -2532,17 +2750,17 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_exact_version_phrase(self):
         reply = handle("Oyage version eka mokakda?")
         self.assertIn("JARVIS v" + version.VERSION, reply)
-        self.assertEqual(version.VERSION, "1.5")
+        self.assertEqual(version.VERSION, "2.0")
         self.assertNotIn("v1.0", reply)
         self.assertIn("Stage 3", reply)
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v1.5", handle("version"))
-        self.assertIn("v1.5", handle("what is your version?"))
+        self.assertIn("v2.0", handle("version"))
+        self.assertIn("v2.0", handle("what is your version?"))
 
     def test_exact_update_time_phrase_not_clock(self):
         reply = handle("Aluth update eka una welawa kiyada?")
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v1.5", reply)
+        self.assertIn("v2.0", reply)
         self.assertNotIn("Dan welawa Dubai wala", reply)
         # Clock still works for the real time question.
         self.assertIn("Dan welawa", handle("welawa kiyada"))
@@ -2570,8 +2788,8 @@ class TestVersionAndUpdateTime(unittest.TestCase):
 
     def test_updated_stamp_current_release(self):
         self.assertEqual(version.UPDATED,
-                         "2027-01-02 02:19 Asia/Dubai")
-        self.assertIn("02:19", handle(
+                         "2027-01-02 03:35 Asia/Dubai")
+        self.assertIn("03:35", handle(
             "Aluth update eka una welawa kiyada?"))
 
     def test_name_defaults_to_dulanjan(self):
@@ -2589,7 +2807,7 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_system_prompt_never_invent_version(self):
         prompt = language.system_prompt(language.SINGLISH)
         self.assertIn("VERSION RULE", prompt)
-        self.assertIn("JARVIS v1.5", prompt)
+        self.assertIn("JARVIS v2.0", prompt)
         self.assertIn("NEVER invent a different version", prompt)
 
 

@@ -9,8 +9,8 @@ deploy (even a small fix), or the update-time answer goes stale
 (interface test 2026-12-26 flagged exactly that).
 """
 
-VERSION = "1.5"
-UPDATED = "2027-01-02 02:19 Asia/Dubai"
+VERSION = "2.0"
+UPDATED = "2027-01-02 03:35 Asia/Dubai"
 STAGES = (
     "Stage 1 tools (search/weather/time/memory/reminders/proposal)",
     "Stage 2 documents (hadala download karanna)",

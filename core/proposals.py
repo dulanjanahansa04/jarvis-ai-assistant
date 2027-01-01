@@ -337,6 +337,7 @@ def public_view(proposal):
         "request": proposal.get("request", ""),
         "status": proposal.get("status", ""),
         "created": proposal.get("created", ""),
+        "decided": proposal.get("decided", ""),
         "commit_sha": proposal.get("commit_sha", ""),
         "previous_sha": proposal.get("previous_sha", ""),
         "note": proposal.get("note", ""),

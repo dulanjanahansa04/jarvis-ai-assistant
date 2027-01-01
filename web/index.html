@@ -5,46 +5,52 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JARVIS</title>
 <style>
+  /* Muse-style clean dark chat (Dulanjan screenshot 2027-01-02):
+     centered avatar/name/status header, plain JARVIS text, green
+     user bubbles, dashed option buttons, pill composer.
+     Approvals live in a Muse-style BOTTOM SHEET (video
+     2027-01-02): it slides up over the chat from the bottom
+     nav, and dragging its handle down (or tapping Chat /
+     the backdrop) slides it back down to the chat. Cards
+     are NOT inline in the chat any more. */
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
          background:#0a0a0c; color:#f5f5f7; display:flex; flex-direction:column; height:100dvh; }
-  header { flex:0 0 auto; padding:10px 14px; display:flex; align-items:center; gap:10px;
-           background:rgba(10,10,12,.92); backdrop-filter:blur(14px);
-           border-bottom:1px solid #232329; z-index:5; }
-  .avatar { width:44px; height:44px; border-radius:50%; flex:0 0 44px;
+  header { flex:0 0 auto; padding:12px 14px 8px; display:grid;
+           grid-template-columns:52px 1fr 52px; align-items:start;
+           background:rgba(10,10,12,.94); backdrop-filter:blur(14px); z-index:5; }
+  .headCenter { display:flex; flex-direction:column; align-items:center; gap:3px; min-width:0; }
+  .avatar { width:52px; height:52px; border-radius:50%; flex:0 0 52px;
             display:flex; align-items:center; justify-content:center;
-            background:radial-gradient(circle at 35% 30%,#bfe9ff,#1b7fd4 55%,#0b3a66);
-            color:#fff; font-weight:800; font-size:19px;
-            box-shadow:0 0 0 2px #232329,0 4px 14px rgba(27,127,212,.45); }
-  .headText { flex:1; min-width:0; }
-  header h1 { font-size:17px; margin:0; letter-spacing:.4px; color:#fff; }
-  #statusLine { font-size:12.5px; color:#9a9aa3; margin-top:1px;
-                display:flex; align-items:center; gap:6px; }
+            background:radial-gradient(circle at 35% 30%,#d8f2ff,#2b9be8 55%,#0b3a66);
+            color:#fff; font-weight:800; font-size:22px;
+            box-shadow:0 0 0 2px #26262d,0 6px 18px rgba(43,155,232,.35); }
+  header h1 { font-size:16px; margin:2px 0 0; letter-spacing:.6px; color:#fff;
+              background:#1e1e24; border:1px solid #2c2c33; padding:3px 14px; border-radius:999px; }
+  #statusLine { font-size:12px; color:#9a9aa3; display:flex; align-items:center; gap:6px; }
   .dot { width:8px; height:8px; border-radius:50%; background:#30d158;
          box-shadow:0 0 6px #30d158; flex:0 0 8px; }
-  .iconBtn { width:40px; height:40px; border-radius:50%; padding:0;
+  .iconBtn { width:44px; height:44px; border-radius:50%; padding:0; justify-self:start;
              display:flex; align-items:center; justify-content:center;
              background:#1c1c21; border:1px solid #2c2c33; font-size:17px; }
-  label.voiceToggle { font-size:12px; color:#9a9aa3; display:flex; gap:5px;
+  label.voiceToggle { justify-self:end; font-size:12px; color:#c9c9d1; display:flex; gap:5px;
                       align-items:center; background:#1c1c21; border:1px solid #2c2c33;
-                      padding:9px 11px; border-radius:999px; white-space:nowrap; }
-  #chat { flex:1 1 auto; min-height:0; overflow-y:auto;
-          padding:16px 14px 8px; display:flex;
-          flex-direction:column; gap:12px; scroll-behavior:smooth; }
-  .rowWrap { display:flex; gap:8px; align-items:flex-end; max-width:100%; }
+                      padding:12px 10px; border-radius:999px; white-space:nowrap; }
+  #scrollWrap { flex:1 1 auto; min-height:0; overflow-y:auto; scroll-behavior:smooth;
+                overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+  #chat { padding:14px 16px 4px; display:flex; flex-direction:column; gap:16px; }
+  .rowWrap { display:flex; gap:9px; align-items:flex-start; max-width:100%; }
   .rowWrap.meWrap { justify-content:flex-end; }
-  .miniAvatar { width:28px; height:28px; border-radius:50%; flex:0 0 28px;
+  .miniAvatar { width:27px; height:27px; border-radius:50%; flex:0 0 27px; margin-top:1px;
                 display:flex; align-items:center; justify-content:center;
-                background:radial-gradient(circle at 35% 30%,#bfe9ff,#1b7fd4 55%,#0b3a66);
-                color:#fff; font-weight:800; font-size:13px; }
-  .msg img.photoPreview { max-width:100%; border-radius:16px; display:block; }
-  .msg { max-width:82%; padding:11px 15px; border-radius:22px; white-space:pre-wrap;
-         line-height:1.5; font-size:15.5px; overflow-wrap:anywhere; }
-  .me { background:#2c2c31; color:#fff; border-bottom-right-radius:7px; }
-  .jarvis { background:#1c1c21; color:#f5f5f7; border:1px solid #26262d;
-            border-bottom-left-radius:7px; }
-  /* Safe mini-markdown inside JARVIS bubbles (renderMarkdown):
-     bold, lists and code instead of literal ** / - / ` marks. */
+                background:radial-gradient(circle at 35% 30%,#d8f2ff,#2b9be8 55%,#0b3a66);
+                color:#fff; font-weight:800; font-size:12.5px; }
+  .msg img.photoPreview { max-width:100%; border-radius:18px; display:block; }
+  .msg { max-width:86%; line-height:1.55; font-size:16px; overflow-wrap:anywhere; }
+  .me { background:#5c7a3d; color:#fff; padding:12px 16px; border-radius:24px;
+        border-bottom-right-radius:8px; white-space:pre-wrap; }
+  .jarvis { background:transparent; color:#f2f2f5; padding:2px 2px 0; white-space:pre-wrap; flex:1; min-width:0; }
   .msg strong { font-weight:700; color:#fff; }
   .msg .mdHeading { display:block; margin:2px 0; }
   .msg ul,.msg ol { margin:4px 0; padding-left:22px; white-space:normal; }
@@ -52,32 +58,150 @@
   .msg code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
               font-size:.92em; background:rgba(255,255,255,.09);
               padding:1px 5px; border-radius:6px; overflow-wrap:anywhere; }
-  .msg pre { margin:6px 0; padding:10px 12px; background:#0a0a0c;
+  .msg pre { margin:6px 0; padding:10px 12px; background:#141419;
              border:1px solid #2c2c33; border-radius:14px;
              overflow-x:auto; white-space:pre; }
   .msg pre code { background:transparent; padding:0; border-radius:0; }
-  form { flex:0 0 auto; display:flex; align-items:center; gap:6px; margin:8px 12px
-         calc(10px + env(safe-area-inset-bottom)); padding:6px;
-         background:#1c1c21; border:1px solid #2c2c33; border-radius:999px;
-         box-shadow:0 8px 28px rgba(0,0,0,.5); }
+  /* Approvals bottom sheet (Dulanjan video 2027-01-02):
+     Muse-style sheet over the chat - segmented tabs on top
+     (Scheduled / Approvals / Profile / Inbox, adapted to
+     JARVIS), then the approvals-history list: icon tile,
+     bold title, grey description, allowed/waiting time,
+     chevron expands a details table. */
+  #sheetBackdrop { position:fixed; inset:0; z-index:38;
+                   background:rgba(0,0,0,.55); opacity:0;
+                   pointer-events:none; transition:opacity .3s ease; }
+  #sheetBackdrop.open { opacity:1; pointer-events:auto; }
+  #cardsWrap { position:fixed; left:0; right:0; bottom:0; z-index:40;
+               height:min(88dvh,820px); display:flex;
+               flex-direction:column; background:#101014;
+               border-top:1px solid #2c2c33;
+               border-radius:28px 28px 0 0;
+               box-shadow:0 -18px 50px rgba(0,0,0,.65);
+               transform:translateY(105%);
+               transition:transform .34s cubic-bezier(.32,.72,.24,1);
+               padding:6px 16px calc(76px + env(safe-area-inset-bottom));
+               visibility:hidden; }
+  #cardsWrap.open { transform:translateY(0); visibility:visible; }
+  #cardsWrap.dragging { transition:none; }
+  #sheetDrag { flex:0 0 auto; padding:8px 0 4px; cursor:grab;
+               touch-action:none; user-select:none;
+               -webkit-user-select:none; }
+  #sheetDrag:active { cursor:grabbing; }
+  .sheetHandle { width:52px; height:5px; border-radius:999px;
+                 background:#3a3a42; margin:0 auto; }
+  #sheetTabs { flex:0 0 auto; display:flex; gap:4px; margin:12px 0 6px;
+               padding:5px; background:#1e1e24; border-radius:999px; }
+  .sheetTab { flex:1; min-height:46px; padding:6px 2px;
+              background:transparent; color:#c9c9d1; font-size:19px;
+              border-radius:999px; display:flex; flex-direction:column;
+              align-items:center; justify-content:center; gap:1px; }
+  .sheetTab small { font-size:10.5px; letter-spacing:.2px; }
+  .sheetTab.active { background:#33333c; color:#fff; }
+  #sheetScroll { flex:1 1 auto; min-height:0; overflow-y:auto;
+                 overscroll-behavior:contain;
+                 -webkit-overflow-scrolling:touch; padding-bottom:10px; }
+  .sheetPanel { display:none; }
+  .sheetPanel.active { display:block; }
+  #cardsLabel,.sheetPanel h2 { font-size:27px; font-weight:750;
+                letter-spacing:-.4px; color:#fff; margin:14px 2px 8px; }
+  .sheetEmpty { color:#9a9aa3; font-size:15px; line-height:1.55;
+                padding:14px 2px; }
+  #proposals,#scheduledBox,#inboxBox { display:flex;
+                flex-direction:column; }
+  .profileCard { padding:18px 2px; border-bottom:1px solid #232329;
+                 color:#d8d8de; line-height:1.55; font-size:15.5px; }
+  .profileCard .row { display:flex; gap:10px; flex-wrap:wrap;
+                      margin-top:14px; }
+  .profileCard .row button { flex:1 1 140px; min-height:50px;
+                      border-radius:16px; font-weight:600; }
+  .proposal { align-self:stretch; max-width:100%; padding:18px 2px;
+              font-size:15px; background:transparent; border:0;
+              border-bottom:1px solid #232329; border-radius:0; }
+  .approvalHead { display:flex; gap:14px; align-items:flex-start; }
+  .approvalIcon { width:54px; height:54px; flex:0 0 54px;
+                  border-radius:15px; background:#232329;
+                  display:flex; align-items:center; justify-content:center;
+                  font-size:25px; color:#fff; }
+  .approvalMain { flex:1; min-width:0; }
+  .proposal h3 { margin:1px 0 5px; font-size:19px; font-weight:700;
+                 color:#fff; overflow-wrap:anywhere; line-height:1.3; }
+  .approvalDesc { margin:0; color:#a7a7b0; font-size:16px; line-height:1.45;
+                  overflow-wrap:anywhere; }
+  .approvalMeta { margin:7px 0 0; color:#8e8e96; font-size:14.5px; }
+  .expandBtn { width:40px; height:40px; flex:0 0 40px; padding:0;
+               background:transparent; color:#c9c9d1; font-size:22px;
+               display:flex; align-items:center; justify-content:center;
+               transition:transform .18s ease; }
+  .expandBtn[aria-expanded="true"] { transform:rotate(180deg); }
+  .approvalDetails { margin:16px 0 2px 68px; }
+  .approvalDetails[hidden] { display:none; }
+  .detailsTable { width:100%; border-collapse:separate; border-spacing:0;
+                  background:#232329; border-radius:18px; overflow:hidden; }
+  .detailsTable th,.detailsTable td { text-align:left; vertical-align:top;
+                  padding:13px 16px; font-size:15px; line-height:1.4;
+                  overflow-wrap:anywhere; }
+  .detailsTable th { width:34%; color:#a7a7b0; font-weight:500; }
+  .detailsTable td { color:#f2f2f5; }
+  .proposal p { margin:10px 0; color:#d8d8de; line-height:1.5; }
+  .proposal .files { font-size:13px; color:#9a9aa3; overflow-wrap:anywhere; }
+  .proposal details { margin:10px 0; }
+  .proposal summary { cursor:pointer; padding:8px 0; color:#c9c9d1; }
+  .proposal pre { overflow:auto; font-size:12px; background:#141419;
+                  color:#d8d8de; padding:10px; border-radius:14px;
+                  max-height:220px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .proposal .row { display:flex; gap:10px; margin:16px 0 2px 68px; flex-wrap:wrap; }
+  .proposal .row button { flex:1 1 130px; min-height:50px; border-radius:16px;
+              font-size:15px; font-weight:600; padding:12px 10px; }
+  .proposal .approve { background:#1e9e57; color:#fff; }
+  .proposal .reject,.proposal .download,.proposal .copyBtn {
+              background:transparent; border:1.5px dashed #4a4a55; color:#f2f2f5; }
+  @media (max-width:520px) {
+    .approvalDetails,.proposal .row { margin-left:0; }
+    .approvalIcon { width:48px; height:48px; flex-basis:48px; }
+    .proposal h3 { font-size:17.5px; }
+    .approvalDesc { font-size:15px; }
+  }
+  form { flex:0 0 auto; display:flex; align-items:center; gap:4px; margin:8px 12px
+         6px; padding:6px 6px 6px 8px;
+         background:#1e1e24; border:1px solid #2e2e37; border-radius:999px;
+         box-shadow:0 10px 30px rgba(0,0,0,.55); }
   input[type=text] { flex:1; min-width:0; padding:11px 6px; border:0; outline:0;
                      background:transparent; color:#f5f5f7; font-size:16px; }
   input[type=text]::placeholder { color:#8e8e96; }
-  button { padding:11px 15px; border-radius:999px; border:0; background:#1b7fd4;
+  button { padding:11px 15px; border-radius:999px; border:0; background:#2b9be8;
            color:#fff; font-size:15px; cursor:pointer; }
   button.secondary { background:#26262d; border:1px solid #33333b; color:#f5f5f7; }
   button:disabled { opacity:.5; }
-  #plusBtn,#mic { width:40px; height:40px; flex:0 0 40px; padding:0; border-radius:50%;
-                  background:transparent; color:#d8d8de; font-size:21px;
+  #plusBtn,#mic { width:42px; height:42px; flex:0 0 42px; padding:0; border-radius:50%;
+                  background:transparent; color:#e8e8ed; font-size:23px;
                   display:flex; align-items:center; justify-content:center; }
   #mic { font-size:18px; }
-  #sendBtn { width:40px; height:40px; flex:0 0 40px; padding:0; border-radius:50%;
+  #sendBtn { width:42px; height:42px; flex:0 0 42px; padding:0; border-radius:50%;
              background:#f5f5f7; color:#0a0a0c; font-size:19px; font-weight:800;
              display:flex; align-items:center; justify-content:center; }
-  #quickBar { flex:0 0 auto; display:none; gap:8px; padding:0 14px 4px; flex-wrap:wrap; }
+  /* Bottom nav (Muse video): chat / documents / approvals /
+     inbox / menu icons stay visible under the sheet. */
+  #bottomNav { flex:0 0 auto; position:relative; z-index:45;
+               display:flex; align-items:stretch;
+               padding:4px 10px calc(6px + env(safe-area-inset-bottom));
+               background:#0a0a0c; border-top:1px solid #1d1d23; }
+  .navBtn { flex:1; position:relative; min-height:52px; padding:4px 2px;
+            background:transparent; color:#9a9aa3; font-size:21px;
+            display:flex; flex-direction:column; align-items:center;
+            justify-content:center; gap:1px; border-radius:16px; }
+  .navBtn small { font-size:10.5px; }
+  .navBtn.active { color:#fff; }
+  .navBadge { position:absolute; top:3px; right:calc(50% - 22px);
+              min-width:19px; height:19px; padding:0 5px;
+              border-radius:999px; background:#2b9be8; color:#fff;
+              font-size:11.5px; font-weight:700; display:none;
+              align-items:center; justify-content:center; }
+  .navBadge.show { display:flex; }
+  #quickBar { flex:0 0 auto; display:none; gap:8px; padding:2px 14px 4px; flex-wrap:wrap; }
   #quickBar.open { display:flex; }
-  .chip { background:#1c1c21; border:1px solid #2c2c33; color:#e8e8ed;
-          padding:8px 13px; font-size:13.5px; }
+  .chip { background:transparent; border:1.5px dashed #4a4a55; color:#e8e8ed;
+          padding:9px 14px; font-size:13.5px; border-radius:14px; }
   #lockPanel { display:none; margin:10px 12px 0; padding:16px; border:1px solid #2c2c33;
                border-radius:22px; background:#15151a; flex-direction:column; gap:10px; }
   #lockPanel.open { display:flex; }
@@ -94,48 +218,8 @@
   #lockOverlay p { margin:0; max-width:340px; line-height:1.5; color:#c9c9d1; }
   #lockVideo { width:240px; max-width:75vw; border-radius:22px; border:1px solid #2c2c33;
                display:none; background:#000; }
-  .commandBtn { width:100%; padding:15px; font-size:16px; font-weight:600; }
-  /* Cards sit in their own capped, scrollable strip above the
-     input: they must never cover or push away the message box,
-     however many proposal/document/action/Kali cards pile up. */
-  #proposals { flex:0 1 auto; min-height:0; display:flex;
-               flex-direction:column; gap:8px; padding:0 12px;
-               max-height:min(38dvh,340px); overflow-y:auto;
-               overscroll-behavior:contain;
-               -webkit-overflow-scrolling:touch; }
-  #proposals:not(:empty) { padding:10px 12px 10px; }
-  .proposal { flex:0 0 auto; align-self:stretch; max-width:100%;
-              padding:12px 14px; font-size:14.5px; background:#14231a;
-              border:1px solid #2e7d4f; border-radius:20px; }
-  .proposal h3 { overflow-wrap:anywhere; }
-  .proposal summary { cursor:pointer; padding:4px 0; }
-  /* Document/action cards are the everyday pile-up: keep them
-     compact so the chat and input stay usable. */
-  .documentCard,.actionCard { padding:10px 12px; }
-  .documentCard h3,.actionCard h3 { font-size:14px; margin-bottom:2px; }
-  .documentCard p,.actionCard p { margin:3px 0; }
-  .documentCard .row,.actionCard .row { margin-top:7px; }
-  .documentCard button,.actionCard button { padding:8px 11px; font-size:13.5px; }
-  .actionCard details { margin:4px 0; }
-  .actionCard pre { max-height:180px; }
-  .proposal h3 { margin:0 0 6px; font-size:15.5px; color:#8ff0b3; }
-  .proposal p { margin:6px 0; }
-  .proposal .files { font-size:13px; color:#b9d9c4; }
-  .proposal details { margin:8px 0; }
-  .proposal pre { overflow-x:auto; font-size:12px; background:#0a0a0c;
-                  padding:10px; border-radius:14px; max-height:260px; overflow-y:auto; }
-  .proposal .row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
-  .proposal .approve { flex:1; background:#1e9e57; font-weight:600; }
-  .kaliCard { background:#241c10; border-color:#d49a1b; }
-  .kaliCard h3 { color:#ffd479; } .kaliCard .files { color:#e8d9b0; }
-  .documentCard { background:#101d2e; border-color:#1b7fd4; }
-  .documentCard h3 { color:#7fd4ff; } .documentCard .files { color:#b9d9f2; }
-  .documentCard .download { flex:1; background:#1b7fd4; font-weight:600; }
-  .actionCard { background:#1e1630; border-color:#8b5cf6; }
-  .actionCard h3 { color:#c4b5fd; } .actionCard .files { color:#ddd6fe; }
-  .actionCard .copyBtn { flex:1; background:#7c3aed; font-weight:600; }
-  .actionCard pre { white-space:pre-wrap; }
-  .proposal .reject { flex:1; background:#8c2f39; font-weight:600; }
+  .commandBtn { width:100%; padding:15px; font-size:16px; font-weight:600; border-radius:16px;
+                background:transparent; border:1.5px dashed #4a4a55; color:#f2f2f5; }
   #tokenModal { display:none; position:fixed; inset:0; z-index:100;
                 background:rgba(0,0,0,.78); align-items:center;
                 justify-content:center; padding:18px; }
@@ -150,7 +234,8 @@
   #tokenOk { flex:1; padding:15px; font-weight:700; }
   #tokenCancel { flex:1; padding:15px; }
   @media (min-width:760px) {
-    header,#chat,#proposals,#quickBar { width:min(760px,100%); margin-inline:auto; }
+    header,#chat,#quickBar { width:min(760px,100%); margin-inline:auto; }
+    #cardsWrap { width:min(760px,100%); margin-inline:auto; left:0; right:0; }
     form { width:min(736px,calc(100% - 24px)); margin-inline:auto; }
     #lockPanel { width:min(736px,calc(100% - 24px)); margin-inline:auto; }
   }
@@ -158,13 +243,13 @@
 </head>
 <body>
 <header>
-  <div class="avatar" aria-hidden="true">J</div>
-  <div class="headText">
+  <button type="button" class="iconBtn" id="lockToggle" title="Voice + face lock" aria-label="Lock">🔒</button>
+  <div class="headCenter">
+    <div class="avatar" aria-hidden="true">J</div>
     <h1>JARVIS</h1>
     <div id="statusLine"><span class="dot"></span><span id="statusText">Online · oyage assistant</span></div>
   </div>
   <label class="voiceToggle"><input type="checkbox" id="speak"> Voice</label>
-  <button type="button" class="iconBtn" id="lockToggle" title="Voice + face lock" aria-label="Lock">🔒</button>
 </header>
 
 <div id="lockPanel">
@@ -194,8 +279,9 @@
   <button type="button" class="secondary" id="unlockToken">Token eken unlock karanna</button>
 </div>
 
+<main id="scrollWrap">
 <div id="chat"></div>
-<div id="proposals"></div>
+</main>
 <div id="quickBar">
   <button type="button" class="chip" id="photoChip">📷 photo ekak danna</button>
   <button type="button" class="chip" data-q="udaw">udaw</button>
@@ -210,6 +296,70 @@
   <button type="button" id="mic" title="Speak" aria-label="Speak">🎙️</button>
   <button type="submit" id="sendBtn" title="Send" aria-label="Send">↑</button>
 </form>
+<nav id="bottomNav" aria-label="JARVIS">
+  <button type="button" class="navBtn active" id="navChat"
+    aria-label="Chat">💬<small>Chat</small></button>
+  <button type="button" class="navBtn" data-open-tab="scheduled"
+    aria-label="Scheduled">☰<small>Scheduled</small></button>
+  <button type="button" class="navBtn" data-open-tab="approvals"
+    aria-label="Approvals">🛡️<small>Approvals</small><span
+    class="navBadge" id="approvalsBadge"></span></button>
+  <button type="button" class="navBtn" data-open-tab="inbox"
+    aria-label="Inbox">✉️<small>Inbox</small></button>
+  <button type="button" class="navBtn" data-open-tab="profile"
+    aria-label="Profile">👤<small>Profile</small></button>
+</nav>
+<div id="sheetBackdrop"></div>
+<section id="cardsWrap" aria-label="Approvals sheet" aria-hidden="true">
+  <div id="sheetDrag" title="Pahala adala wahanna"
+    aria-label="Drag down to close">
+    <div class="sheetHandle" aria-hidden="true"></div>
+  </div>
+  <div id="sheetTabs" role="tablist">
+    <button type="button" class="sheetTab" data-tab="scheduled"
+      role="tab">☰<small>Scheduled</small></button>
+    <button type="button" class="sheetTab active" data-tab="approvals"
+      role="tab">🛡️<small>Approvals</small></button>
+    <button type="button" class="sheetTab" data-tab="profile"
+      role="tab">👤<small>Profile</small></button>
+    <button type="button" class="sheetTab" data-tab="inbox"
+      role="tab">✉️<small>Inbox</small></button>
+  </div>
+  <div id="sheetScroll">
+    <div class="sheetPanel" id="panel-scheduled">
+      <h2>Scheduled</h2>
+      <div id="scheduledBox"></div>
+      <p class="sheetEmpty" id="scheduledEmpty">Scheduled Kali
+        jobs mukuth na. Reminder ekak danna chat eken kiyanna.</p>
+    </div>
+    <div class="sheetPanel active" id="panel-approvals">
+      <div id="cardsLabel">Approvals history</div>
+      <div id="proposals"></div>
+      <p class="sheetEmpty" id="approvalsEmpty">Approvals mukuth
+        na thama. JARVIS monahari allow karanna illuwoth eka
+        methana penawa.</p>
+    </div>
+    <div class="sheetPanel" id="panel-profile">
+      <h2>Profile</h2>
+      <div class="profileCard">
+        <p><strong>JARVIS</strong> · oyage assistant</p>
+        <p id="profileLockStatus"></p>
+        <div class="row">
+          <button type="button" class="secondary"
+            id="profileLockBtn">🔒 Lock settings</button>
+          <button type="button" class="secondary"
+            id="profileVersionBtn">Version eka balanna</button>
+        </div>
+      </div>
+    </div>
+    <div class="sheetPanel" id="panel-inbox">
+      <h2>Inbox</h2>
+      <div id="inboxBox"></div>
+      <p class="sheetEmpty" id="inboxEmpty">Drafts / documents
+        mukuth na thama.</p>
+    </div>
+  </div>
+</section>
 <div id="tokenModal" role="dialog" aria-modal="true" aria-labelledby="tokenTitle">
   <div id="tokenCard">
     <h2 id="tokenTitle">🔑 Oyage JARVIS token eka danna</h2>
@@ -226,6 +376,12 @@
 </div>
 <script>
 const chat = document.getElementById('chat');
+const scrollWrap = document.getElementById('scrollWrap');
+function scrollChatToBottom() {
+  requestAnimationFrame(() => {
+    scrollWrap.scrollTop = scrollWrap.scrollHeight;
+  });
+}
 const text = document.getElementById('text');
 let token = sessionStorage.getItem('jarvis_token') || '';
 
@@ -372,7 +528,7 @@ function add(cls, msg) {
   else div.textContent = msg;
   wrap.appendChild(div);
   chat.appendChild(wrap);
-  chat.scrollTop = chat.scrollHeight;
+  scrollChatToBottom();
   return div;
 }
 function setStatus(t) {
@@ -437,6 +593,230 @@ async function send(message) {
    JARVIS never changes its own code alone: it makes a proposal,
    Dulanjan reviews this card and taps Approve or Reject. */
 const proposalsBox = document.getElementById('proposals');
+const scheduledBox = document.getElementById('scheduledBox');
+const inboxBox = document.getElementById('inboxBox');
+
+/* ---------- Bottom sheet (Muse video) ----------
+   Slides up over the chat; drag the handle down, tap the
+   backdrop, or tap Chat in the bottom nav to slide it back
+   down. Tabs: Scheduled (Kali jobs) / Approvals (proposals)
+   / Profile / Inbox (drafts + documents). */
+const sheet = document.getElementById('cardsWrap');
+const sheetBackdrop = document.getElementById('sheetBackdrop');
+let sheetTab = 'approvals';
+function setSheetTab(tab) {
+  sheetTab = tab;
+  document.querySelectorAll('.sheetTab').forEach(btn =>
+    btn.classList.toggle('active', btn.dataset.tab === tab));
+  document.querySelectorAll('.sheetPanel').forEach(panel =>
+    panel.classList.toggle('active', panel.id === 'panel-' + tab));
+  document.querySelectorAll('#bottomNav .navBtn').forEach(btn =>
+    btn.classList.toggle('active',
+      btn.dataset.openTab === tab ||
+      (tab === 'chat' && btn.id === 'navChat')));
+  document.getElementById('sheetScroll').scrollTop = 0;
+}
+function openSheet(tab) {
+  setSheetTab(tab || sheetTab);
+  sheet.classList.add('open');
+  sheetBackdrop.classList.add('open');
+  sheet.setAttribute('aria-hidden', 'false');
+}
+function closeSheet() {
+  sheet.classList.remove('open');
+  sheetBackdrop.classList.remove('open');
+  sheet.setAttribute('aria-hidden', 'true');
+  sheet.style.transform = '';
+  document.querySelectorAll('#bottomNav .navBtn').forEach(btn =>
+    btn.classList.toggle('active', btn.id === 'navChat'));
+}
+document.querySelectorAll('.sheetTab').forEach(btn =>
+  btn.addEventListener('click', () => setSheetTab(btn.dataset.tab)));
+document.querySelectorAll('[data-open-tab]').forEach(btn =>
+  btn.addEventListener('click', () => openSheet(btn.dataset.openTab)));
+document.getElementById('navChat').addEventListener('click', closeSheet);
+sheetBackdrop.addEventListener('click', closeSheet);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && sheet.classList.contains('open'))
+    closeSheet();
+});
+/* Drag handle: follow the finger down, snap shut past 90px,
+   otherwise spring back open. */
+(function sheetDrag() {
+  const drag = document.getElementById('sheetDrag');
+  let startY = null, dy = 0;
+  drag.addEventListener('pointerdown', e => {
+    startY = e.clientY; dy = 0;
+    sheet.classList.add('dragging');
+    drag.setPointerCapture(e.pointerId);
+  });
+  drag.addEventListener('pointermove', e => {
+    if (startY === null) return;
+    dy = Math.max(0, e.clientY - startY);
+    sheet.style.transform = 'translateY(' + dy + 'px)';
+  });
+  const endDrag = () => {
+    if (startY === null) return;
+    startY = null;
+    sheet.classList.remove('dragging');
+    sheet.style.transform = '';
+    if (dy > 90) closeSheet();
+    dy = 0;
+  };
+  drag.addEventListener('pointerup', endDrag);
+  drag.addEventListener('pointercancel', endDrag);
+})();
+/* Pending badge + slide up only for a NEW approval (not for
+   ones already waiting when the page opened). */
+const pendingCounts = { proposals: 0, kali: 0, actions: 0 };
+const seenPending = new Set();
+const loaderSeen = new Set();
+function notePending(loader, keys, tab) {
+  const firstLoad = !loaderSeen.has(loader);
+  loaderSeen.add(loader);
+  let fresh = false;
+  keys.forEach(key => {
+    if (!seenPending.has(key)) {
+      seenPending.add(key);
+      if (!firstLoad) fresh = true;
+    }
+  });
+  if (fresh) openSheet(tab);
+}
+function refreshBadge() {
+  const total = pendingCounts.proposals + pendingCounts.kali +
+                pendingCounts.actions;
+  const badge = document.getElementById('approvalsBadge');
+  badge.textContent = total ? String(total) : '';
+  badge.classList.toggle('show', total > 0);
+}
+function refreshEmptyStates() {
+  document.getElementById('approvalsEmpty').style.display =
+    proposalsBox.children.length ? 'none' : '';
+  document.getElementById('scheduledEmpty').style.display =
+    scheduledBox.children.length ? 'none' : '';
+  document.getElementById('inboxEmpty').style.display =
+    inboxBox.children.length ? 'none' : '';
+}
+document.getElementById('profileLockBtn')
+  .addEventListener('click', () => {
+    closeSheet();
+    lockPanel.classList.add('open');
+    refreshLockStatus();
+  });
+document.getElementById('profileVersionBtn')
+  .addEventListener('click', () => {
+    closeSheet();
+    send('oyage version eka mokakda?');
+  });
+
+/* Approvals-history card (Muse screenshot): icon tile, bold
+   title, grey description, allowed/waiting time, and a chevron
+   that expands the details table. */
+function relTime(stamp) {
+  const t = Date.parse(stamp || '');
+  if (!t) return '';
+  const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (mins < 1) return 'just now';
+  if (mins < 60) return mins + 'm ago';
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return hrs + 'h ago';
+  const days = Math.round(hrs / 24);
+  if (days < 30) return days + 'd ago';
+  return String(stamp).slice(0, 10);
+}
+function approvalMeta(status, created, decided) {
+  const when = relTime(decided || created);
+  const label = {
+    pending: 'Waiting for approval',
+    pending_approval: 'Waiting for approval',
+    applied: 'Allowed', approved: 'Allowed',
+    approved_ready: 'Allowed',
+    approved_awaiting_token: 'Allowed',
+    rejected: 'Rejected', apply_failed: 'Allowed · apply failed',
+    running: 'Allowed · running', done: 'Allowed · done',
+    failed: 'Allowed · failed'
+  }[status] || status || '';
+  return label + (when ? ' · ' + when : '');
+}
+function approvalCard(opts) {
+  const div = document.createElement('div');
+  div.className = 'msg proposal approvalCard' +
+    (opts.cls ? ' ' + opts.cls : '');
+  const head = document.createElement('div');
+  head.className = 'approvalHead';
+  const icon = document.createElement('div');
+  icon.className = 'approvalIcon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = opts.icon;
+  const main = document.createElement('div');
+  main.className = 'approvalMain';
+  const title = document.createElement('h3');
+  title.textContent = opts.title;
+  const desc = document.createElement('p');
+  desc.className = 'approvalDesc';
+  desc.textContent = opts.description || '';
+  const meta = document.createElement('p');
+  meta.className = 'approvalMeta';
+  meta.textContent = opts.meta || '';
+  main.appendChild(title); main.appendChild(desc);
+  main.appendChild(meta);
+  const expand = document.createElement('button');
+  expand.type = 'button';
+  expand.className = 'expandBtn';
+  expand.textContent = '⌄';
+  expand.setAttribute('aria-label', 'Details balanna');
+  const detailsBox = document.createElement('div');
+  detailsBox.className = 'approvalDetails';
+  const table = document.createElement('table');
+  table.className = 'detailsTable';
+  (opts.details || []).forEach(pair => {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    th.textContent = pair[0];
+    const td = document.createElement('td');
+    td.textContent = pair[1] == null ? '' : String(pair[1]);
+    tr.appendChild(th); tr.appendChild(td);
+    table.appendChild(tr);
+  });
+  detailsBox.appendChild(table);
+  const setOpen = open => {
+    detailsBox.hidden = !open;
+    expand.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  setOpen(!!opts.expanded);
+  expand.addEventListener('click',
+    () => setOpen(detailsBox.hidden));
+  head.appendChild(icon); head.appendChild(main);
+  head.appendChild(expand);
+  div.appendChild(head); div.appendChild(detailsBox);
+  return { div, detailsBox };
+}
+function decideRow(onDecide) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const approve = document.createElement('button');
+  approve.type = 'button'; approve.className = 'approve';
+  approve.textContent = '✅ Approve (allow karanna)';
+  const reject = document.createElement('button');
+  reject.type = 'button'; reject.className = 'reject';
+  reject.textContent = '❌ Reject (epa)';
+  const decide = async action => {
+    approve.disabled = reject.disabled = true;
+    approve.textContent = '⏳ Tikak inna...';
+    try { await onDecide(action); }
+    catch (e) {
+      add('jarvis', 'Server ekata connect wenna bari una. ' +
+                    'Ayeth try karanna.');
+      approve.disabled = reject.disabled = false;
+      approve.textContent = '✅ Approve (allow karanna)';
+    }
+  };
+  approve.addEventListener('click', () => decide('approve'));
+  reject.addEventListener('click', () => decide('reject'));
+  row.appendChild(approve); row.appendChild(reject);
+  return row;
+}
 
 async function proposalFetch(path, method) {
   const call = () => fetch(path, {
@@ -457,95 +837,75 @@ async function proposalFetch(path, method) {
 }
 
 async function loadProposals() {
-  if (!token) return;  // token modal opens on first chat message
+  if (!token) return;
   let data;
   try {
     const res = await proposalFetch('/api/proposals');
     if (!res.ok) return;
     data = await res.json();
   } catch (e) { return; }
-  // Rebuild every time, in the fixed box directly above the
-  // message input: a card buried in chat scroll (and never
-  // re-shown) was invisible to Dulanjan (2026-12-26 screenshot).
-  proposalsBox.querySelectorAll('.proposal:not(.kaliCard):not(.documentCard):not(.actionCard)')
-    .forEach(el => el.remove());
-  (data.proposals || [])
-    .filter(p => p.status === 'pending')
-    .forEach(showProposalCard);
-  if (proposalsBox.firstChild)
-    proposalsBox.scrollTop = proposalsBox.scrollHeight;
+  proposalsBox.innerHTML = '';
+  const all = data.proposals || [];
+  pendingCounts.proposals =
+    all.filter(p => p.status === 'pending').length;
+  notePending('proposals',
+    all.filter(p => p.status === 'pending')
+       .map(p => 'proposal-' + p.id), 'approvals');
+  refreshBadge();
+  // Waiting cards first, then the latest decided history.
+  all.filter(p => p.status === 'pending').forEach(showProposalCard);
+  all.filter(p => p.status !== 'pending').slice(-3).reverse()
+     .forEach(showProposalCard);
+  refreshEmptyStates();
 }
 
 function showProposalCard(p) {
-  const div = document.createElement('div');
-  div.className = 'msg proposal';
-  const title = document.createElement('h3');
-  title.textContent = '📋 Proposal #' + p.id + ': ' + p.title;
-  div.appendChild(title);
-  const expl = document.createElement('p');
-  expl.textContent = p.explanation || '';
-  div.appendChild(expl);
-  if (p.risks) {
-    const risks = document.createElement('p');
-    risks.textContent = '⚠️ Risks: ' + p.risks;
-    div.appendChild(risks);
-  }
-  const files = document.createElement('p');
-  files.className = 'files';
-  files.textContent = 'Files: ' +
-    p.files.map(f => f.path).join(', ');
-  div.appendChild(files);
-  p.files.forEach(f => {
+  const pending = p.status === 'pending';
+  const card = approvalCard({
+    icon: '🛡️',
+    title: 'Perform this action on your JARVIS code',
+    description: 'JARVIS wants to apply Proposal #' + p.id +
+      ': ' + p.title + (p.explanation ? ' — ' + p.explanation : ''),
+    meta: approvalMeta(p.status, p.created, p.decided),
+    expanded: pending,
+    details: [
+      ['Action', 'Apply code proposal'],
+      ['Proposal', '#' + p.id + ' · ' + p.title],
+      ['Status', p.status],
+      ['Requested', p.created || ''],
+      ['Decided', p.decided || 'Thama na'],
+      ['Files', (p.files || []).map(f => f.path).join(', ')],
+      ['Risks', p.risks || '—'],
+      ['Commit', p.commit_sha || '—']
+    ]
+  });
+  (p.files || []).forEach(f => {
     const details = document.createElement('details');
     const summary = document.createElement('summary');
     summary.textContent = f.path + ' (' + f.chars + ' chars) balanna';
     const pre = document.createElement('pre');
     pre.textContent = f.content || '';
-    details.appendChild(summary);
-    details.appendChild(pre);
-    div.appendChild(details);
+    details.appendChild(summary); details.appendChild(pre);
+    card.detailsBox.appendChild(details);
   });
-  const note = document.createElement('p');
-  note.textContent = 'Mama thama mukuth apply kale na. Balala ' +
-    'Approve hari Reject hari obanna.';
-  div.appendChild(note);
-  const row = document.createElement('div');
-  row.className = 'row';
-  const approve = document.createElement('button');
-  approve.type = 'button';
-  approve.className = 'approve';
-  approve.textContent = '✅ Approve (allow karanna)';
-  const reject = document.createElement('button');
-  reject.type = 'button';
-  reject.className = 'reject';
-  reject.textContent = '❌ Reject (epa)';
-  const decide = async action => {
-    approve.disabled = reject.disabled = true;
-    approve.textContent = '⏳ Tikak inna...';
-    try {
+  if (pending) {
+    const note = document.createElement('p');
+    note.textContent = 'Mama thama mukuth apply kale na. Balala ' +
+      'Approve hari Reject hari obanna.';
+    card.detailsBox.appendChild(note);
+    card.div.appendChild(decideRow(async action => {
       const res = await proposalFetch(
         '/api/proposals/' + p.id + '/' + action, 'POST');
       const data = await res.json().catch(() => ({}));
       add('jarvis', data.reply || 'Podi prashnayak una.');
-      loadProposals();  // decided card leaves the box at once
-    } catch (e) {
-      add('jarvis', 'Server ekata connect wenna bari una. ' +
-                    'Ayeth try karanna.');
-      approve.disabled = reject.disabled = false;
-      approve.textContent = '✅ Approve (allow karanna)';
-    }
-  };
-  approve.addEventListener('click', () => decide('approve'));
-  reject.addEventListener('click', () => decide('reject'));
-  row.appendChild(approve);
-  row.appendChild(reject);
-  div.appendChild(row);
-  proposalsBox.appendChild(div);
+      closeSheet();
+      loadProposals();
+    }));
+  }
+  proposalsBox.appendChild(card.div);
 }
 
-/* ---------- Kali job cards (Dulanjan approves before Kali runs) ----------
-   Same gate as proposals: JARVIS only creates a pending job for
-   the Kali computer in Sri Lanka; nothing runs until Approve. */
+/* ---------- Kali job cards (Dulanjan approves before Kali runs) ---------- */
 async function loadKaliJobs() {
   if (!token) return;
   let data;
@@ -554,63 +914,57 @@ async function loadKaliJobs() {
     if (!res.ok) return;
     data = await res.json();
   } catch (e) { return; }
-  document.querySelectorAll('.kaliCard').forEach(el => el.remove());
-  (data.jobs || [])
-    .filter(j => j.status === 'pending_approval')
-    .forEach(showKaliCard);
-  if (proposalsBox.firstChild)
-    proposalsBox.scrollTop = proposalsBox.scrollHeight;
+  scheduledBox.innerHTML = '';
+  const all = data.jobs || [];
+  pendingCounts.kali =
+    all.filter(j => j.status === 'pending_approval').length;
+  notePending('kali',
+    all.filter(j => j.status === 'pending_approval')
+       .map(j => 'kali-' + j.id), 'scheduled');
+  refreshBadge();
+  all.filter(j => j.status === 'pending_approval')
+     .forEach(showKaliCard);
+  all.filter(j => j.status !== 'pending_approval')
+     .slice(-2).reverse().forEach(showKaliCard);
+  refreshEmptyStates();
 }
 
 function showKaliCard(j) {
-  const div = document.createElement('div');
-  div.className = 'msg proposal kaliCard';
-  const title = document.createElement('h3');
-  title.textContent = '🐉 Kali job #' + j.id + ': ' + j.tool +
-    (j.target ? ' ' + j.target : '');
-  div.appendChild(title);
-  const note = document.createElement('p');
-  note.textContent = 'Mama thama mukuth run kale na. Lankawe Kali ' +
-    'computer eke meka run karanna Approve obanna, nathnam Reject obanna.';
-  div.appendChild(note);
-  const row = document.createElement('div');
-  row.className = 'row';
-  const approve = document.createElement('button');
-  approve.type = 'button';
-  approve.className = 'approve';
-  approve.textContent = '✅ Approve (allow karanna)';
-  const reject = document.createElement('button');
-  reject.type = 'button';
-  reject.className = 'reject';
-  reject.textContent = '❌ Reject (epa)';
-  const decide = async action => {
-    approve.disabled = reject.disabled = true;
-    approve.textContent = '⏳ Tikak inna...';
-    try {
+  const pending = j.status === 'pending_approval';
+  const card = approvalCard({
+    cls: 'kaliCard', icon: '🐉',
+    title: 'Run this job on your Kali computer',
+    description: 'JARVIS wants to run Kali job #' + j.id + ': ' +
+      j.tool + (j.target ? ' ' + j.target : '') +
+      ' Lankawe computer eke.',
+    meta: approvalMeta(j.status, j.created, j.decided),
+    expanded: pending,
+    details: [
+      ['Action', 'Run Kali tool'],
+      ['Job', '#' + j.id], ['Tool', j.tool],
+      ['Target', j.target || '—'], ['Status', j.status],
+      ['Requested', j.created || ''],
+      ['Decided', j.decided || 'Thama na']
+    ]
+  });
+  if (pending) {
+    const note = document.createElement('p');
+    note.textContent = 'Mama thama mukuth run kale na. Approve ' +
+      'obanna, nathnam Reject obanna.';
+    card.detailsBox.appendChild(note);
+    card.div.appendChild(decideRow(async action => {
       const res = await proposalFetch(
         '/api/kali/jobs/' + j.id + '/' + action, 'POST');
       const data = await res.json().catch(() => ({}));
       add('jarvis', data.reply || 'Podi prashnayak una.');
+      closeSheet();
       loadKaliJobs();
-    } catch (e) {
-      add('jarvis', 'Server ekata connect wenna bari una. Ayeth try karanna.');
-      approve.disabled = reject.disabled = false;
-      approve.textContent = '✅ Approve (allow karanna)';
-    }
-  };
-  approve.addEventListener('click', () => decide('approve'));
-  reject.addEventListener('click', () => decide('reject'));
-  row.appendChild(approve);
-  row.appendChild(reject);
-  div.appendChild(row);
-  proposalsBox.appendChild(div);
+    }));
+  }
+  scheduledBox.appendChild(card.div);
 }
 
-
-/* ---------- Stage 2 document cards (download .txt/.md) ----------
-   Documents live in permanent memory; the card fetches content
-   with the token header and saves it as a blob, so the token
-   never appears in a download URL. */
+/* ---------- Stage 2 document cards (download .txt/.md) ---------- */
 async function loadDocuments() {
   if (!token) return;
   let data;
@@ -619,28 +973,32 @@ async function loadDocuments() {
     if (!res.ok) return;
     data = await res.json();
   } catch (e) { return; }
-  document.querySelectorAll('.documentCard').forEach(el => el.remove());
-  // Latest 3, oldest-first so numbering reads #1, #2, #3 top-down.
+  inboxBox.querySelectorAll('.documentCard')
+    .forEach(el => el.remove());
   (data.documents || []).slice(-3).forEach(showDocumentCard);
+  refreshEmptyStates();
 }
 
 function showDocumentCard(d) {
-  const div = document.createElement('div');
-  div.className = 'msg proposal documentCard';
-  const title = document.createElement('h3');
-  title.textContent = '📄 Document #' + d.id + ': ' + d.title;
-  div.appendChild(title);
-  const meta = document.createElement('p');
-  meta.className = 'files';
-  meta.textContent = d.chars + ' chars' +
-    (d.updated ? ' · ' + String(d.updated).slice(0, 10) : '');
-  div.appendChild(meta);
+  const card = approvalCard({
+    cls: 'documentCard', icon: '📄',
+    title: 'Download this document',
+    description: 'Document #' + d.id + ': ' + d.title +
+      ' (' + d.chars + ' chars)',
+    meta: 'Saved' + (relTime(d.updated || d.created)
+      ? ' · ' + relTime(d.updated || d.created) : ''),
+    details: [
+      ['Action', 'Download document'],
+      ['Document', '#' + d.id + ' · ' + d.title],
+      ['Size', d.chars + ' chars'],
+      ['Updated', d.updated || d.created || '']
+    ]
+  });
   const row = document.createElement('div');
   row.className = 'row';
   ['txt', 'md'].forEach(ext => {
     const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'download';
+    btn.type = 'button'; btn.className = 'download';
     btn.textContent = '⬇️ #' + d.id + ' Download .' + ext;
     btn.addEventListener('click', async () => {
       btn.disabled = true;
@@ -655,9 +1013,7 @@ function showDocumentCard(d) {
         const a = document.createElement('a');
         a.href = url;
         a.download = ext === 'md' ? doc.filename_md : doc.filename_txt;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+        document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
       } catch (e) {
         add('jarvis', 'Document eka download karanna bari una. Ayeth try karanna.');
@@ -666,15 +1022,11 @@ function showDocumentCard(d) {
     });
     row.appendChild(btn);
   });
-  div.appendChild(row);
-  proposalsBox.appendChild(div);
+  card.div.appendChild(row);
+  inboxBox.appendChild(card.div);
 }
 
-/* ---------- Stage 3 action cards (draft -> approve -> copy) ----------
-   JARVIS cannot publish/send (no Facebook/email login): pending
-   cards get Approve/Reject; approved_ready cards get Copy +
-   Download so Dulanjan posts/sends it himself (or Rocky does
-   with his approval). Never labelled published. */
+/* ---------- Stage 3 action cards (draft -> approve -> copy) ---------- */
 async function loadActions() {
   if (!token) return;
   let data;
@@ -683,74 +1035,71 @@ async function loadActions() {
     if (!res.ok) return;
     data = await res.json();
   } catch (e) { return; }
-  document.querySelectorAll('.actionCard').forEach(el => el.remove());
-  (data.actions || [])
-    .filter(a => a.status === 'pending_approval' ||
-                 a.status === 'approved_ready')
-    .slice(0, 3).forEach(showActionCard);
-  if (proposalsBox.firstChild)
-    proposalsBox.scrollTop = proposalsBox.scrollHeight;
+  inboxBox.querySelectorAll('.actionCard')
+    .forEach(el => el.remove());
+  const all = data.actions || [];
+  pendingCounts.actions =
+    all.filter(a => a.status === 'pending_approval').length;
+  notePending('actions',
+    all.filter(a => a.status === 'pending_approval')
+       .map(a => 'action-' + a.id), 'inbox');
+  refreshBadge();
+  all.filter(a => a.status === 'pending_approval' ||
+                  a.status === 'approved_ready')
+     .slice(0, 3).forEach(showActionCard);
+  all.filter(a => a.status === 'rejected')
+     .slice(-2).reverse().forEach(showActionCard);
+  refreshEmptyStates();
 }
 
 function showActionCard(a) {
-  const div = document.createElement('div');
-  div.className = 'msg proposal actionCard';
   const kindLabel = { facebook_post: 'Facebook post',
                       message: 'Message', email: 'Email' }[a.kind] || a.kind;
-  const title = document.createElement('h3');
-  title.textContent = '✉️ Action #' + a.id + ' (' + kindLabel + '): ' + a.title;
-  div.appendChild(title);
-  if (a.target) {
-    const meta = document.createElement('p');
-    meta.className = 'files';
-    meta.textContent = 'Target: ' + a.target;
-    div.appendChild(meta);
-  }
+  const pending = a.status === 'pending_approval';
+  const card = approvalCard({
+    cls: 'actionCard', icon: '✉️',
+    title: 'Perform this action for you',
+    description: 'JARVIS wants to prepare Action #' + a.id +
+      ' (' + kindLabel + '): ' + a.title +
+      (a.target ? ' — Target: ' + a.target : ''),
+    meta: approvalMeta(a.status, a.created, a.decided),
+    expanded: pending,
+    details: [
+      ['Action', kindLabel + ' draft'],
+      ['Draft', '#' + a.id + ' · ' + a.title],
+      ['Target', a.target || '—'], ['Status', a.status],
+      ['Requested', a.created || ''],
+      ['Decided', a.decided || 'Thama na']
+    ]
+  });
   const details = document.createElement('details');
   const summary = document.createElement('summary');
   summary.textContent = 'Draft eka balanna';
   const pre = document.createElement('pre');
   pre.textContent = a.content || '';
-  details.appendChild(summary);
-  details.appendChild(pre);
-  div.appendChild(details);
+  details.appendChild(summary); details.appendChild(pre);
+  card.detailsBox.appendChild(details);
   const note = document.createElement('p');
   const row = document.createElement('div');
   row.className = 'row';
-  if (a.status === 'pending_approval') {
+  if (pending) {
     note.textContent = 'Mama thama mukuth publish/send kale na. ' +
       'Balala Approve hari Reject hari obanna.';
-    div.appendChild(note);
-    const approve = document.createElement('button');
-    approve.type = 'button'; approve.className = 'approve';
-    approve.textContent = '✅ Approve (allow karanna)';
-    const reject = document.createElement('button');
-    reject.type = 'button'; reject.className = 'reject';
-    reject.textContent = '❌ Reject (epa)';
-    const decide = async action => {
-      approve.disabled = reject.disabled = true;
-      approve.textContent = '⏳ Tikak inna...';
-      try {
-        const res = await proposalFetch(
-          '/api/actions/' + a.id + '/' + action, 'POST');
-        const data = await res.json().catch(() => ({}));
-        add('jarvis', data.reply || 'Podi prashnayak una.');
-        loadActions();
-      } catch (e) {
-        add('jarvis', 'Server ekata connect wenna bari una. Ayeth try karanna.');
-        approve.disabled = reject.disabled = false;
-        approve.textContent = '✅ Approve (allow karanna)';
-      }
-    };
-    approve.addEventListener('click', () => decide('approve'));
-    reject.addEventListener('click', () => decide('reject'));
-    row.appendChild(approve); row.appendChild(reject);
-  } else {
+    card.detailsBox.appendChild(note);
+    card.div.appendChild(decideRow(async action => {
+      const res = await proposalFetch(
+        '/api/actions/' + a.id + '/' + action, 'POST');
+      const data = await res.json().catch(() => ({}));
+      add('jarvis', data.reply || 'Podi prashnayak una.');
+      closeSheet();
+      loadActions();
+    }));
+  } else if (a.status === 'approved_ready') {
     note.textContent = 'Approve karala ready ✅ Eth mama meka ' +
       'publish/send kale na - JARVIS ta Facebook/email login na. ' +
       'Copy/download karala oyama post/send karanna, nathnam ' +
       'Rocky ta denna approval eken danna.';
-    div.appendChild(note);
+    card.detailsBox.appendChild(note);
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button'; copyBtn.className = 'copyBtn';
     copyBtn.textContent = '📋 Copy karanna';
@@ -780,10 +1129,11 @@ function showActionCard(a) {
       });
       row.appendChild(btn);
     });
+    card.div.appendChild(row);
   }
-  div.appendChild(row);
-  proposalsBox.appendChild(div);
+  inboxBox.appendChild(card.div);
 }
+
 
 document.getElementById('form').addEventListener('submit', e => {
   e.preventDefault();
@@ -812,6 +1162,10 @@ function saveTemplate(key, vec) {
 }
 function refreshLockStatus() {
   const face = loadTemplate(FACE_KEY), voice = loadTemplate(VOICE_KEY);
+  const profileLock = document.getElementById('profileLockStatus');
+  if (profileLock) profileLock.textContent =
+    'Muhuna: ' + (face ? 'enroll karala ✅' : 'enroll karala na') +
+    ' · Katahada: ' + (voice ? 'enroll karala ✅' : 'enroll karala na');
   lockStatus.textContent =
     'Muhuna: ' + (face ? 'enroll karala thiyenawa ✅ (page eka open karaddi muhuna check karanawa)'
                         : 'enroll karala na') +
@@ -1149,7 +1503,7 @@ function showCommandButton() {
   btn.textContent = '🎤 Command eka kiyanna obanna';
   btn.addEventListener('click', () => recordCommand(btn));
   div.appendChild(btn);
-  chat.scrollTop = chat.scrollHeight;
+  scrollChatToBottom();
 }
 
 /* Record the command audio and let the server transcribe it.
@@ -1327,7 +1681,7 @@ function addPhotoPreview(url) {
   div.appendChild(img);
   wrap.appendChild(div);
   chat.appendChild(wrap);
-  chat.scrollTop = chat.scrollHeight;
+  scrollChatToBottom();
 }
 async function shrinkPhoto(file) {
   try {
