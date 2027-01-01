@@ -1,13 +1,14 @@
-# Gmail OAuth Auto-setup and Token Retrieval
+# Google OAuth and browser login module for Gmail integration
 import os
+import webbrowser
 
-def setup_instructions():
-    return (
-        "Gmail OAuth setup karanna, Google Cloud Console eke credentials.json file ekak download karala core/ folder ekata danna. "
-        "Eeta passe 'gmail auth' kiyala type karanna token eka ganna."
-    )
+def login_url():
+    client_id = os.environ.get("GOOGLE_CLIENT_ID", "")
+    if not client_id:
+        return "Google Client ID environment variable eka set karala ne."
+    return "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + client_id
 
-def verify_setup():
-    if os.path.exists("core/credentials.json"):
-        return "Credentials found! Ready for OAuth flow."
-    return "credentials.json not found in core/."
+def open_browser_login():
+    url = login_url()
+    webbrowser.open(url)
+    return "Google login browser window eka open kara."
