@@ -209,42 +209,67 @@ def _stamp():
         return datetime.now().isoformat(timespec="seconds")
 
 
+def _norm_key(text):
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
 def create_proposal(title, explanation, files, risks="", request=""):
-    """Validate and store a pending proposal. Returns the proposal."""
+    """Validate and store a pending proposal. Returns the proposal.
+
+    Duplicate guard (2027-01-02: Gmail #7 and #8, same feature):
+    asking again / a brain retry while the same proposal is still
+    undecided returns the existing one instead of stacking a
+    second pending copy Dulanjan then has to approve twice."""
     cleaned = validate_files(files)
-    data = memory._load()  # same document as facts/history
-    proposals = data.setdefault("proposals", [])
-    new_id = max([p.get("id", 0) for p in proposals
-                  if isinstance(p, dict)] + [0]) + 1
-    proposal = {
-        "id": new_id,
-        "title": str(title or "Aluth feature ekak").strip()[:200],
-        "explanation": str(explanation or "").strip()[:2000],
-        "risks": str(risks or "").strip()[:1000],
-        "request": str(request or "").strip()[:500],
-        "files": cleaned,
-        "status": "pending",
-        "created": _stamp(),
-        "decided": "",
-        "commit_sha": "",
-        "previous_sha": "",
-        "note": "",
-    }
-    proposals.append(proposal)
-    # Keep history bounded; never drop a still-pending proposal.
-    while len(proposals) > MAX_PROPOSALS_KEPT:
-        for i, old in enumerate(proposals):
-            if old.get("status") != "pending":
-                proposals.pop(i)
+    title = str(title or "Aluth feature ekak").strip()[:200]
+    request = str(request or "").strip()[:500]
+
+    def _create(data):
+        proposals = data.setdefault("proposals", [])
+        for old in proposals:
+            if not isinstance(old, dict) or \
+                    old.get("status") != "pending":
+                continue
+            old_words = set(_norm_key(old.get("title")).split())
+            new_words = set(_norm_key(title).split())
+            similar = len(old_words & new_words) >= 4 and \
+                len(old_words & new_words) / max(
+                    len(old_words | new_words), 1) >= 0.75
+            if _norm_key(old.get("title")) == _norm_key(title) \
+                    or similar:
+                return dict(old)
+        new_id = max([p.get("id", 0) for p in proposals
+                      if isinstance(p, dict)] + [0]) + 1
+        proposal = {
+            "id": new_id,
+            "title": title,
+            "explanation": str(explanation or "").strip()[:2000],
+            "risks": str(risks or "").strip()[:1000],
+            "request": request,
+            "files": cleaned,
+            "status": "pending",
+            "created": _stamp(),
+            "decided": "",
+            "commit_sha": "",
+            "previous_sha": "",
+            "note": "",
+        }
+        proposals.append(proposal)
+        # Keep history bounded; never drop a still-pending proposal.
+        while len(proposals) > MAX_PROPOSALS_KEPT:
+            for i, old in enumerate(proposals):
+                if old.get("status") != "pending":
+                    proposals.pop(i)
+                    break
+            else:
                 break
-        else:
-            break
-    memory._save(data)
-    stored = get_proposal(new_id)
-    if stored is None:
+        return dict(proposal)
+
+    stored, saved = memory.mutate(_create)
+    if not saved or get_proposal(stored["id"]) is None:
         raise ProposalError(
             "Proposal eka save une na. Ayeth try karanna.")
-    return stored
+    return get_proposal(stored["id"])
 
 
 def all_proposals():
@@ -278,14 +303,28 @@ def pending_proposals():
 
 
 def _update(proposal_id, **changes):
-    data = memory._load()
-    for proposal in data.get("proposals", []):
-        if isinstance(proposal, dict) and \
-                proposal.get("id") == proposal_id:
-            proposal.update(changes)
-            memory._save(data)
-            return dict(proposal)
-    return None
+    """Atomically update one proposal; None if missing/unsaved.
+
+    Returning None on a failed permanent save matters: approve
+    must never tell Dulanjan "applied" when the decision was not
+    stored and would revert to pending after a restart."""
+    def _apply(data):
+        for proposal in data.get("proposals", []):
+            if isinstance(proposal, dict) and \
+                    proposal.get("id") == proposal_id:
+                proposal.update(changes)
+                return dict(proposal)
+        return None
+
+    updated, saved = memory.mutate(_apply)
+    if updated is None or not saved:
+        return None
+    # Verify the stored copy really carries the new status.
+    stored = get_proposal(proposal_id)
+    if stored is None or ("status" in changes and
+                          stored.get("status") != changes["status"]):
+        return None
+    return stored
 
 
 def public_view(proposal):
@@ -411,9 +450,19 @@ def approve_proposal(proposal_id, lang=language.SINGLISH):
             "The proposal failed its safety check and was not "
             "applied: %s" % exc)
     if not github_token():
-        _update(proposal_id, status="approved_awaiting_token",
-                decided=_stamp(),
-                note="JARVIS_GITHUB_TOKEN set karala na.")
+        if _update(proposal_id, status="approved_awaiting_token",
+                   decided=_stamp(),
+                   note="JARVIS_GITHUB_TOKEN set karala na.") is None:
+            return pick(
+                "Proposal #%d approve eka save une na, ayeth "
+                "'proposal %d allow karanna' kiyanna."
+                % (proposal_id, proposal_id),
+                "Proposal #%d approve eka save une na, ayeth "
+                "'proposal %d allow karanna' kiyanna."
+                % (proposal_id, proposal_id),
+                "Approving proposal #%d was not saved; say "
+                "'proposal %d allow karanna' again."
+                % (proposal_id, proposal_id))
         return pick(
             "හරි, proposal #%d approve කළා ✅ ඒත් GitHub token එක "
             "තවම set කරලා නැති නිසා code එක තවම apply වුණේ "
@@ -443,9 +492,19 @@ def approve_proposal(proposal_id, lang=language.SINGLISH):
             "Could not apply proposal #%d: %s You can retry with "
             "'proposal %d allow karanna'."
             % (proposal_id, exc, proposal_id))
-    _update(proposal_id, status="applied", decided=_stamp(),
-            commit_sha=commit_sha, previous_sha=previous_sha,
-            note="")
+    if _update(proposal_id, status="applied", decided=_stamp(),
+               commit_sha=commit_sha, previous_sha=previous_sha,
+               note="") is None:
+        return pick(
+            "Proposal #%d GitHub commit %s apply una, eth status "
+            "eka save une na. Ayeth allow karanna epa, mata "
+            "kiyanna." % (proposal_id, commit_sha[:7]),
+            "Proposal #%d GitHub commit %s apply una, eth status "
+            "eka save une na. Ayeth allow karanna epa, mata "
+            "kiyanna." % (proposal_id, commit_sha[:7]),
+            "Proposal #%d was committed (%s) but its status was "
+            "not saved. Do not approve again; tell me."
+            % (proposal_id, commit_sha[:7]))
     return pick(
         "Proposal #%d apply කළා ✅ GitHub commit %s. Render එක "
         "auto deploy වෙනවා, විනාඩි කිහිපයකින් අලුත් feature එක "
@@ -475,7 +534,15 @@ def reject_proposal(proposal_id, lang=language.SINGLISH):
         return pick("Proposal #%d දැනටමත් apply වෙලා." % proposal_id,
                     "Proposal #%d danatamath apply wela." % proposal_id,
                     "Proposal #%d is already applied." % proposal_id)
-    _update(proposal_id, status="rejected", decided=_stamp())
+    if _update(proposal_id, status="rejected",
+               decided=_stamp()) is None:
+        return pick(
+            "Proposal #%d reject eka save une na, ayeth try "
+            "karanna." % proposal_id,
+            "Proposal #%d reject eka save une na, ayeth try "
+            "karanna." % proposal_id,
+            "Rejecting proposal #%d was not saved; try again."
+            % proposal_id)
     return pick(
         "හරි, proposal #%d reject කළා. Code එකට මුකුත් වුණේ නැහැ."
         % proposal_id,

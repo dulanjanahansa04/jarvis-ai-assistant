@@ -1259,6 +1259,94 @@ _QUESTION_WORDS = (
 )
 
 
+
+def _proposal_command_reply(lang, lower):
+    """Proposal list/allow/reject in Dulanjan's own wordings.
+
+    2027-01-02: Gmail proposals #7/#8 stayed pending after he
+    allowed them. Only the exact "proposal <n> allow karanna"
+    matched; "allow karanna proposal 7", "proposal 7 ekata allow
+    karanna", "7 allow karanna", "proposal dekama allow karanna",
+    "ow allow karanna" and status questions all fell through to
+    the API brain, which cannot approve anything. This runs
+    early, before recall/follow-up/API routing. Questions about
+    a past allow ("ai allow une naththe") get real status, never
+    a fresh approval."""
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    cmd = lower.strip().strip(".!?…").strip()
+    cmd = cmd.replace("allow කරන්න", "allow karanna")
+    cmd = cmd.replace("අනුමත කරන්න", "allow karanna")
+    cmd = cmd.replace("balannako", "balanna").replace(
+        "penwanna", "balanna")
+    has_proposal = "proposal" in cmd
+    approve_verb = bool(re.search(
+        r"\b(allow|approve|anumatha)\b", cmd))
+    reject_verb = bool(re.search(
+        r"\b(epa|reject|cancel)\b|එපා", cmd))
+    # Past-tense / why questions: report, do not decide again.
+    if has_proposal and (approve_verb or reject_verb) and re.search(
+            r"\bai\b|une naththe|wenne naththe|allow kala|"
+            r"allow kare|mokada une|status", cmd):
+        return _proposals_list_reply(lang)
+    if has_proposal and not approve_verb and not reject_verb and \
+            re.search(r"balanna|status|monawada|monada|list|"
+                      r"pending|thiyenawada|kohomada|penna", cmd):
+        view = re.search(r"proposal\s+#?(\d+)", cmd)
+        if view and "balanna" in cmd:
+            proposal = proposals.get_proposal(int(view.group(1)))
+            if proposal is None:
+                return pick("ඒ අංකයේ proposal එකක් නැහැ.",
+                            "E ankaye proposal ekak na.",
+                            "There is no proposal with that number.")
+            return proposals.summary_text(proposal, lang)
+        return _proposals_list_reply(lang)
+    if not approve_verb and not reject_verb:
+        return None
+    # Bare "allow"/"ow allow karanna" only means a proposal when
+    # one is actually pending; otherwise leave it to normal chat.
+    pending = proposals.pending_proposals()
+    bare = bool(re.match(
+        r"(ow\s+|hari\s+|yes\s+)?(allow|approve)(\s+karanna)?"
+        r"(\s+please)?$", cmd))
+    if not has_proposal and not bare and not re.match(
+            r"#?\d+\s+(eka\s+|ekata\s+)?"
+            r"(allow|approve|epa|reject)\b", cmd):
+        return None
+    if bare and not pending:
+        return None
+    ids = [int(n) for n in re.findall(r"#?(\d+)", cmd)]
+    if re.search(r"\b(dekama|okkoma|all|both)\b", cmd):
+        ids = [p["id"] for p in pending]
+        if not ids:
+            return _proposals_list_reply(lang)
+    if not ids:
+        if len(pending) == 1:
+            ids = [pending[0]["id"]]
+        elif pending:
+            return pick(
+                "Pending proposals: %s. Koi ekada allow karanne? "
+                "'proposal <ankaya> allow karanna' hari "
+                "'proposal okkoma allow karanna' kiyanna."
+                % ", ".join("#%d" % p["id"] for p in pending),
+                "Pending proposals: %s. Koi ekada allow karanne? "
+                "'proposal <ankaya> allow karanna' hari "
+                "'proposal okkoma allow karanna' kiyanna."
+                % ", ".join("#%d" % p["id"] for p in pending),
+                "Pending proposals: %s. Which one? Say "
+                "'proposal <number> allow karanna' or "
+                "'proposal okkoma allow karanna'."
+                % ", ".join("#%d" % p["id"] for p in pending))
+        else:
+            return _proposals_list_reply(lang)
+    replies = []
+    for pid in dict.fromkeys(ids):  # dedupe, keep order
+        replies.append(
+            proposals.reject_proposal(pid, lang) if reject_verb
+            and not approve_verb
+            else proposals.approve_proposal(pid, lang))
+    return "\n".join(replies)
+
+
 def _proposals_list_reply(lang):
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
     items = proposals.all_proposals()
@@ -2482,6 +2570,11 @@ def handle(command):
                      language.ENGLISH):
         lang = preferred
     pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    # Proposal decisions first: an allow must never reach the
+    # API brain (it cannot approve) or a follow-up/recall hijack.
+    proposal_reply = _proposal_command_reply(lang, lower)
+    if proposal_reply is not None:
+        return proposal_reply
     # "mata udaw karanna <task>" - do the task, not HELP list.
     task = _strip_help_prefix(text)
     if task:

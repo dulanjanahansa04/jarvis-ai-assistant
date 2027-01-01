@@ -1032,6 +1032,60 @@ class TestSelfUpdateProposals(unittest.TestCase):
                       html)
         self.assertNotIn("shownProposals", html)
 
+    def test_allow_wording_variants_actually_approve(self):
+        # 2027-01-02: Gmail #7/#8 stayed pending after Dulanjan
+        # allowed them - only the exact phrase matched before.
+        for i in range(3):
+            proposals.create_proposal(
+                "Gmail %d" % (i + 1), "e",
+                [{"path": "core/g%d.py" % i, "content": "x = 1\n"}],
+                request="gmail req %d" % i)
+        self.assertIn("approve kala",
+                      handle("allow karanna proposal 1"))
+        self.assertIn("approve kala",
+                      handle("proposal 2 ekata allow karanna"))
+        self.assertIn("approve kala",
+                      handle("3 allow karanna please"))
+        self.assertEqual(
+            [p["status"] for p in proposals.all_proposals()],
+            ["approved_awaiting_token"] * 3)
+        # Status questions answer from real data, never re-decide.
+        self.assertIn("#1 [approved_awaiting_token]",
+                      handle("proposals status monawada"))
+        self.assertIn("#2 [approved_awaiting_token]",
+                      handle("ai proposal 2 allow une naththe"))
+
+    def test_allow_both_bare_and_duplicate_guard(self):
+        self._make()
+        # Same title while pending: no second pending copy.
+        again = proposals.create_proposal(
+            "Photo tool eka", "e",
+            [{"path": "core/photo2.py", "content": "x = 1\n"}])
+        self.assertEqual(again["id"], 1)
+        self.assertEqual(len(proposals.all_proposals()), 1)
+        proposals.create_proposal(
+            "Wena tool eka", "e",
+            [{"path": "core/wena.py", "content": "x = 1\n"}])
+        # Bare allow with two pending asks which, decides nothing.
+        self.assertIn("Koi ekada", handle("ow allow karanna"))
+        self.assertEqual(len(proposals.pending_proposals()), 2)
+        handle("proposal dekama allow karanna")
+        self.assertEqual(proposals.pending_proposals(), [])
+
+    def test_stale_save_cannot_resurrect_pending(self):
+        # A thread that loaded memory before Approve and saves
+        # after must not flip the decision back to pending.
+        from core import memory as _memory
+        self._make()
+        stale = _memory._load()
+        handle("proposal 1 allow karanna")
+        stale["proposals"][0]["status"] = "pending"
+        stale["history"].append(
+            {"at": "x", "user": "hi", "jarvis": "hi"})
+        _memory._save(stale)
+        self.assertEqual(proposals.get_proposal(1)["status"],
+                         "approved_awaiting_token")
+
     def test_muse_style_chat_interface(self):
         # Dulanjan asked for a Muse-like interface (IMG_2279):
         # dark theme, avatar + status header, chat bubbles,
@@ -2478,17 +2532,17 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_exact_version_phrase(self):
         reply = handle("Oyage version eka mokakda?")
         self.assertIn("JARVIS v" + version.VERSION, reply)
-        self.assertEqual(version.VERSION, "1.4")
+        self.assertEqual(version.VERSION, "1.5")
         self.assertNotIn("v1.0", reply)
         self.assertIn("Stage 3", reply)
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v1.4", handle("version"))
-        self.assertIn("v1.4", handle("what is your version?"))
+        self.assertIn("v1.5", handle("version"))
+        self.assertIn("v1.5", handle("what is your version?"))
 
     def test_exact_update_time_phrase_not_clock(self):
         reply = handle("Aluth update eka una welawa kiyada?")
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v1.4", reply)
+        self.assertIn("v1.5", reply)
         self.assertNotIn("Dan welawa Dubai wala", reply)
         # Clock still works for the real time question.
         self.assertIn("Dan welawa", handle("welawa kiyada"))
@@ -2516,8 +2570,8 @@ class TestVersionAndUpdateTime(unittest.TestCase):
 
     def test_updated_stamp_current_release(self):
         self.assertEqual(version.UPDATED,
-                         "2026-12-27 03:35 Asia/Dubai")
-        self.assertIn("03:35", handle(
+                         "2027-01-02 02:19 Asia/Dubai")
+        self.assertIn("02:19", handle(
             "Aluth update eka una welawa kiyada?"))
 
     def test_name_defaults_to_dulanjan(self):
@@ -2535,7 +2589,7 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_system_prompt_never_invent_version(self):
         prompt = language.system_prompt(language.SINGLISH)
         self.assertIn("VERSION RULE", prompt)
-        self.assertIn("JARVIS v1.4", prompt)
+        self.assertIn("JARVIS v1.5", prompt)
         self.assertIn("NEVER invent a different version", prompt)
 
 

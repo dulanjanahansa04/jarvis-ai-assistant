@@ -247,13 +247,18 @@ def backend_name():
 # is safe; _save() refreshes it immediately.
 _CACHE_TTL = 300.0  # single instance; _save refreshes it
 _cache = {"key": None, "at": 0.0, "data": None}
+# ThreadingHTTPServer: chat, card-approve and WhatsApp threads share
+# this one document. Serialize load/save and offer mutate() for
+# atomic load-modify-save, so a stale whole-document save cannot
+# resurrect a decided proposal back to pending (2027-01-02 bug).
+_mutation_lock = threading.RLock()
 
 
 def _cache_key():
     return (str(data_dir()), database_url())
 
 
-def _load():
+def _load_locked():
     if not database_url():
         return _load_uncached()  # local file is already fast
     key = _cache_key()
@@ -264,6 +269,21 @@ def _load():
     _cache.update(key=key, at=time.monotonic(),
                   data=copy.deepcopy(data))
     return data
+
+
+def _load():
+    with _mutation_lock:
+        return _load_locked()
+
+
+def mutate(mutator):
+    """Atomic load-modify-save. mutator(data) may return a value;
+    return (value, saved_ok). Use for proposals/history so two
+    threads can never overwrite each other's update."""
+    with _mutation_lock:
+        data = _load_locked()
+        value = mutator(data)
+        return value, _save_locked(data)
 
 
 def _load_uncached():
@@ -287,19 +307,83 @@ def _load_uncached():
     return _load_file()
 
 
+_PROPOSAL_RANK = {"pending": 0, "apply_failed": 1,
+                  "approved_awaiting_token": 2, "rejected": 3,
+                  "applied": 4}
+
+
+def _merge_decided_proposals(data):
+    """Never let a stale whole-document save undo a decision.
+
+    A chat thread that loaded memory before Dulanjan tapped
+    Approve could save afterwards and flip applied/approved back
+    to pending. Decided proposals from the newest stored copy
+    always win over a pending copy in the incoming document,
+    and proposals are never dropped by a stale save."""
+    try:
+        if _cache["key"] == _cache_key() and _cache["data"]:
+            latest = _cache["data"]
+        elif database_url():
+            latest = _db_load() or {}
+        else:
+            latest = _load_file()
+    except Exception:  # noqa: BLE001 - merge must never break saving
+        return data
+    newest = {p.get("id"): p for p in latest.get("proposals", [])
+              if isinstance(p, dict)}
+    if not newest:
+        return data
+    merged = []
+    seen = set()
+    for proposal in data.get("proposals", []):
+        if not isinstance(proposal, dict):
+            continue
+        pid = proposal.get("id")
+        seen.add(pid)
+        old = newest.get(pid)
+        if old and _PROPOSAL_RANK.get(old.get("status"), 0) > \
+                _PROPOSAL_RANK.get(proposal.get("status"), 0):
+            merged.append(copy.deepcopy(old))
+        else:
+            merged.append(proposal)
+    for pid, old in newest.items():
+        # Only decided proposals are restored if a stale save
+        # dropped them; a missing pending copy may be a legit
+        # rename/replace and must not duplicate.
+        if pid not in seen and _PROPOSAL_RANK.get(
+                old.get("status"), 0) > 0:
+            merged.append(copy.deepcopy(old))
+    merged.sort(key=lambda p: p.get("id") or 0)
+    data["proposals"] = merged
+    return data
+
+
 def _save(data):
-    _cache.update(key=_cache_key(), at=time.monotonic(),
-                  data=copy.deepcopy(data))
+    with _mutation_lock:
+        return _save_locked(data)
+
+
+def _save_locked(data):
+    """Save; return False only if the permanent DB write failed."""
+    data = _merge_decided_proposals(data)
+    db_ok = True
     if database_url():
         try:
             _db_save(data)
         except Exception as exc:  # retry happens on the next save
             _warn_db(exc)
+            db_ok = False
     try:
         _save_file(data)  # mirror/fallback; also the offline default
     except OSError:
         if not database_url():
             raise
+        db_ok = False
+    # Cache only after the write attempt, so it never claims a
+    # decision is permanent when the database rejected it.
+    _cache.update(key=_cache_key(), at=time.monotonic(),
+                  data=copy.deepcopy(data))
+    return db_ok
 
 
 # --- facts ---------------------------------------------------------------
@@ -774,14 +858,13 @@ def add_history(user_text, reply_text):
     if not history_enabled():
         return
     try:
-        data = _load()
-        data["history"].append(
-            {"at": _stamp(),
-             "user": (user_text or "")[:MAX_HISTORY_USER_LEN],
-             "jarvis": (reply_text or "")[:MAX_HISTORY_REPLY_LEN]}
-        )
-        data["history"] = data["history"][-MAX_HISTORY:]
-        _save(data)
+        def _append(data):
+            data["history"].append(
+                {"at": _stamp(),
+                 "user": (user_text or "")[:MAX_HISTORY_USER_LEN],
+                 "jarvis": (reply_text or "")[:MAX_HISTORY_REPLY_LEN]})
+            data["history"] = data["history"][-MAX_HISTORY:]
+        mutate(_append)
     except OSError:
         pass  # history must never break a reply
 
