@@ -266,7 +266,10 @@ class _TextExtractor(HTMLParser):
              "button", "select"}
     _SKIP_HINTS = ("nav", "menu", "sidebar", "footer", "header",
                    "cookie", "banner", "breadcrumb", "toc",
-                   "language", "mw-jump", "vector-")
+                   "language", "mw-jump", "vector-menu",
+                   "vector-toc", "vector-page-tools",
+                   "vector-sitenotice", "mw-editsection",
+                   "reflist", "references")
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -276,7 +279,16 @@ class _TextExtractor(HTMLParser):
         self._skip_stack = []
         self._in_title = False
 
+    _VOID = {"area", "base", "br", "col", "embed", "hr", "img",
+             "input", "link", "meta", "param", "source", "track",
+             "wbr"}
+
     def handle_starttag(self, tag, attrs):
+        # Live bug 2027-01-02: void tags (img/br/link...) have
+        # no end tag, so counting them in the skip stack made
+        # the skip never end and swallowed the whole article.
+        if tag in self._VOID:
+            return
         attr_text = " ".join(
             str(v) for k, v in attrs
             if k in ("class", "id", "role")).lower()

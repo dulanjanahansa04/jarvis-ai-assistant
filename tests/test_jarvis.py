@@ -3373,7 +3373,7 @@ class TestTorBrowser(unittest.TestCase):
     def test_extract_text_skips_navigation(self):
         title, text = tor_browser.extract_text(
             "<title>Sri Lanka</title>"
-            "<nav>Main menu Contents</nav>"
+            "<nav>Main menu <img src='x.png'><br>Contents</nav>"
             "<div class='vector-language'>Suomi Francais</div>"
             "<p>Sri Lanka is an island country.</p>"
             "<footer>Copyright</footer>")
@@ -3381,6 +3381,19 @@ class TestTorBrowser(unittest.TestCase):
         self.assertNotIn("Main menu", text)
         self.assertNotIn("Suomi", text)
         self.assertNotIn("Copyright", text)
+
+    def test_extract_text_wikipedia_structure(self):
+        # Regression: "vector-" hint matched vector-body and
+        # swallowed the article; void tags broke skip stack.
+        title, text = tor_browser.extract_text(
+            "<title>Sri Lanka - Wikipedia</title>"
+            "<div class='vector-header-container'>menu</div>"
+            "<main class='mw-body'>"
+            "<div id='bodyContent' class='vector-body'>"
+            "<p>Sri Lanka is an island country.</p>"
+            "</div></main><footer>footer</footer>")
+        self.assertIn("island country", text)
+        self.assertNotIn("menu", text)
 
     def test_parse_duckduckgo(self):
         page = ('<a class="result__a" href="//duckduckgo.com/l/'
