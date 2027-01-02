@@ -518,16 +518,66 @@ def parse_wikipedia_opensearch(page_text, limit=5):
     return results
 
 
+_GENERIC_TOKENS = {"onion", "links", "link", "tor", "search",
+                   "site", "sites", "website", "dark", "web",
+                   "the", "for", "and"}
+
+
+AHMIA_ONION = ("http://juhanurmihxlp77nkq76byazcldy2hlmovfu2"
+               "epvl5ankdibsot4csyd.onion")
+_ONION_LINK_RE = re.compile(
+    r'<a[^>]+href="([^"]*\.onion[^"]*)"[^>]*>(.*?)</a>',
+    re.IGNORECASE | re.DOTALL)
+
+
+def parse_ahmia(page_html, limit=5):
+    """[{title, link, snippet}] of .onion results from Ahmia.
+
+    Ahmia is the filtered Tor search engine (blocks abuse
+    material); its results are onion services themselves,
+    which Bing/DuckDuckGo do not index.
+    """
+    results = []
+    seen = set()
+    for href, title in _ONION_LINK_RE.findall(page_html or ""):
+        link = html_module.unescape(href)
+        # Ahmia wraps targets in /search/redirect?search_url=...
+        query = urllib.parse.parse_qs(
+            urllib.parse.urlsplit(link).query)
+        for key in ("search_url", "url", "redirect_url"):
+            if query.get(key):
+                link = query[key][0]
+                break
+        if ".onion" not in link or link in seen:
+            continue
+        if "juhanurmihxlp77" in link:  # Ahmia itself
+            continue
+        seen.add(link)
+        title = _clean_html(title) or link
+        results.append({"title": title[:120], "link": link,
+                        "snippet": ""})
+        if len(results) >= limit:
+            break
+    return results
+
+
 def _is_relevant(query, result):
-    """True if the result mentions the query's meaningful words."""
+    """True if the result mentions the query's meaningful words.
+
+    Generic words (onion/links/tor...) do not count - Dulanjan's
+    "ethical hacking onion links" search was filtered to zero
+    because results rarely contain every word. One long matched
+    word (hacking) or two short ones (sri+lanka) is enough;
+    "SRI" pages matching only "sri" stay filtered out.
+    """
     tokens = [w for w in re.findall(r"[a-z0-9]+", query.lower())
-              if len(w) > 2]
+              if len(w) > 2 and w not in _GENERIC_TOKENS]
     if not tokens:
         return True
     haystack = " ".join(str(result.get(k, "")) for k in
                         ("title", "snippet", "link")).lower()
-    hits = sum(1 for w in tokens if w in haystack)
-    return hits >= max(1, (len(tokens) + 1) // 2)
+    matched = [w for w in tokens if w in haystack]
+    return len(matched) >= 2 or any(len(w) >= 5 for w in matched)
 
 
 def search(query, limit=5):
@@ -551,7 +601,18 @@ def search(query, limit=5):
     bing_retry = "https://www.bing.com/search?" + \
         urllib.parse.urlencode({"q": query, "mkt": "en-US",
                                 "setlang": "en"})
-    sources = [
+    sources = []
+    if re.search(r"onion|dark ?web", query, re.IGNORECASE):
+        # Onion services are not on Bing/DDG; Ahmia (via its
+        # own .onion, so the query stays inside Tor) is first.
+        ahmia_query = re.sub(
+            r"\b(onion|links?|tor|dark ?web)\b", " ",
+            query, flags=re.IGNORECASE)
+        ahmia_query = " ".join(ahmia_query.split()) or query
+        sources.append(
+            (AHMIA_ONION + "/search/?" + urllib.parse.urlencode(
+                {"q": ahmia_query}), parse_ahmia))
+    sources += [
         (bing, parse_bing),
         # Bing sometimes captchas a Tor exit; one retry with
         # plainer parameters often lands on a fresh circuit.

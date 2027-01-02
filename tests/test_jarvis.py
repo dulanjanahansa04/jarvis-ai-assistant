@@ -3473,6 +3473,27 @@ class TestTorBrowser(unittest.TestCase):
         self.assertEqual(results[0]["title"], "Sri Lanka")
         self.assertIn("wikipedia.org", results[0]["link"])
 
+    def test_tor_search_onion_relevance(self):
+        self.assertTrue(tor_browser._is_relevant(
+            "ethical hacking onion links",
+            {"title": "Hacking forum", "snippet": "",
+             "link": "http://abc.onion/"}))
+        self.assertFalse(tor_browser._is_relevant(
+            "Sri Lanka", {"title": "SRI International",
+                          "snippet": "research",
+                          "link": "https://www.sri.com/"}))
+
+    def test_parse_ahmia_onion_results(self):
+        page = ('<a href="http://juhanurmihxlp77nkq76byazcldy2'
+                'hlmovfu2epvl5ankdibsot4csyd.onion/">Ahmia</a>'
+                '<a href="/search/redirect?search_url=http%3A%2F'
+                '%2Fexamplehackingforum1234567890abcdefghijklmnop'
+                'qrstuvwxyz.onion%2F">Hacking Forum</a>')
+        results = tor_browser.parse_ahmia(page)
+        self.assertEqual(len(results), 1)
+        self.assertIn(".onion", results[0]["link"])
+        self.assertEqual(results[0]["title"], "Hacking Forum")
+
     def test_decode_chunked_gzip_order(self):
         # Live bug: example.com via Tor came back garbled
         # because gzip was undone before de-chunking.
