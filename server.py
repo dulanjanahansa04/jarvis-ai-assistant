@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from core import actions, documents, kali, photo, proposals, whatsapp
+from core import actions, documents, kali, photo, proposals, version, whatsapp
 from core import memory as _memory
 from core.models.base import ModelUnavailable
 from core.engine import respond
@@ -188,7 +188,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path in {"/", "/index.html"}:
             page = Path(__file__).resolve().parent / "web" / "index.html"
             try:
-                body = page.read_bytes()
+                body = (page.read_text(encoding="utf-8")
+                        .replace("__JARVIS_VERSION__", version.VERSION)
+                        .replace("__JARVIS_UPDATED__", version.UPDATED)
+                        .encode("utf-8"))
             except OSError:
                 self._send_json(500, {"error": "web page missing"})
                 return

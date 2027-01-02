@@ -1350,6 +1350,66 @@ class TestSelfUpdateProposals(unittest.TestCase):
         # Approve/Reject only on pending cards.
         self.assertIn("if (pending) {", html)
 
+    def test_live_v2_ui_bug_batch(self):
+        # Live v2.0: weak nav highlight, sheet/nav tab order
+        # mismatch, incomplete ARIA, token-cancel stuck state,
+        # and no static version visible in Profile.
+        html = pathlib.Path("web/index.html").read_text(
+            encoding="utf-8")
+        self.assertIn(".navBtn.active { color:#fff; "
+                      "background:#232329; }", html)
+        self.assertIn("function syncNav(tab)", html)
+        self.assertIn("btn.setAttribute('aria-current', 'page')",
+                      html)
+        nav = html[html.index('id="bottomNav"'):
+                   html.index('id="sheetBackdrop"')]
+        tabs = html[html.index('id="sheetTabs"'):
+                    html.index('id="sheetScroll"')]
+        order = ["scheduled", "approvals", "inbox", "profile"]
+        self.assertEqual(
+            sorted(order, key=lambda t:
+                   nav.index('data-open-tab="' + t + '"')), order)
+        self.assertEqual(
+            sorted(order, key=lambda t:
+                   tabs.index('data-tab="' + t + '"')), order)
+        panels = html[html.index('id="sheetScroll"'):
+                      html.index('id="tokenModal"')]
+        self.assertEqual(
+            sorted(order, key=lambda t:
+                   panels.index('id="panel-' + t + '"')), order)
+        for marker in ('aria-label="JARVIS navigation"',
+                       'aria-label="JARVIS sections"',
+                       'aria-controls="panel-approvals"',
+                       'aria-labelledby="tab-approvals"',
+                       "btn.setAttribute('aria-selected'",
+                       "sheet.setAttribute('aria-label'",
+                       'role="button"\n    tabindex="0" '
+                       'aria-label="Close sheet"',
+                       'aria-hidden="true" inert',
+                       "sheet.removeAttribute('inert')",
+                       "'Approvals, ' + total + ' pending'"):
+            self.assertIn(marker, html)
+        # Cancel restores status/focus and decision buttons.
+        self.assertIn("setStatus('Online · oyage assistant');\n"
+                      "      text.focus();", html)
+        self.assertIn("throw new Error('token-cancelled')", html)
+        self.assertIn("e.message === 'token-cancelled'", html)
+        self.assertIn("approve.disabled = reject.disabled = false;",
+                      html)
+        self.assertIn("if (e.target.id === 'tokenModal') "
+                      "closeTokenModal('');", html)
+        # Profile version is visible without sending a chat and
+        # is filled from core.version (never a stale hardcode).
+        self.assertIn('id="profileVersion">JARVIS '
+                      'v__JARVIS_VERSION__', html)
+        self.assertIn("__JARVIS_UPDATED__", html)
+        server = pathlib.Path("server.py").read_text(
+            encoding="utf-8")
+        self.assertIn('.replace("__JARVIS_VERSION__", '
+                      'version.VERSION)', server)
+        self.assertIn('.replace("__JARVIS_UPDATED__", '
+                      'version.UPDATED)', server)
+
     def test_jarvis_bubbles_render_safe_markdown(self):
         # Brain replies use **bold**, lists and `code`; bubbles
         # showed the marks literally. JARVIS bubbles render a
@@ -2750,17 +2810,17 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_exact_version_phrase(self):
         reply = handle("Oyage version eka mokakda?")
         self.assertIn("JARVIS v" + version.VERSION, reply)
-        self.assertEqual(version.VERSION, "2.0")
+        self.assertEqual(version.VERSION, "2.1")
         self.assertNotIn("v1.0", reply)
         self.assertIn("Stage 3", reply)
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v2.0", handle("version"))
-        self.assertIn("v2.0", handle("what is your version?"))
+        self.assertIn("v2.1", handle("version"))
+        self.assertIn("v2.1", handle("what is your version?"))
 
     def test_exact_update_time_phrase_not_clock(self):
         reply = handle("Aluth update eka una welawa kiyada?")
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v2.0", reply)
+        self.assertIn("v2.1", reply)
         self.assertNotIn("Dan welawa Dubai wala", reply)
         # Clock still works for the real time question.
         self.assertIn("Dan welawa", handle("welawa kiyada"))
@@ -2788,8 +2848,8 @@ class TestVersionAndUpdateTime(unittest.TestCase):
 
     def test_updated_stamp_current_release(self):
         self.assertEqual(version.UPDATED,
-                         "2027-01-02 03:35 Asia/Dubai")
-        self.assertIn("03:35", handle(
+                         "2027-01-02 04:03 Asia/Dubai")
+        self.assertIn("04:03", handle(
             "Aluth update eka una welawa kiyada?"))
 
     def test_name_defaults_to_dulanjan(self):
@@ -2807,7 +2867,7 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_system_prompt_never_invent_version(self):
         prompt = language.system_prompt(language.SINGLISH)
         self.assertIn("VERSION RULE", prompt)
-        self.assertIn("JARVIS v2.0", prompt)
+        self.assertIn("JARVIS v2.1", prompt)
         self.assertIn("NEVER invent a different version", prompt)
 
 

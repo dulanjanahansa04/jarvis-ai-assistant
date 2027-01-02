@@ -64,7 +64,7 @@
   .msg pre code { background:transparent; padding:0; border-radius:0; }
   /* Approvals bottom sheet (Dulanjan video 2027-01-02):
      Muse-style sheet over the chat - segmented tabs on top
-     (Scheduled / Approvals / Profile / Inbox, adapted to
+     (Scheduled / Approvals / Inbox / Profile, adapted to
      JARVIS), then the approvals-history list: icon tile,
      bold title, grey description, allowed/waiting time,
      chevron expands a details table. */
@@ -191,7 +191,8 @@
             display:flex; flex-direction:column; align-items:center;
             justify-content:center; gap:1px; border-radius:16px; }
   .navBtn small { font-size:10.5px; }
-  .navBtn.active { color:#fff; }
+  .navBtn.active { color:#fff; background:#232329; }
+  .navBtn.active small { font-weight:750; }
   .navBadge { position:absolute; top:3px; right:calc(50% - 22px);
               min-width:19px; height:19px; padding:0 5px;
               border-radius:999px; background:#2b9be8; color:#fff;
@@ -296,13 +297,13 @@
   <button type="button" id="mic" title="Speak" aria-label="Speak">🎙️</button>
   <button type="submit" id="sendBtn" title="Send" aria-label="Send">↑</button>
 </form>
-<nav id="bottomNav" aria-label="JARVIS">
+<nav id="bottomNav" aria-label="JARVIS navigation">
   <button type="button" class="navBtn active" id="navChat"
-    aria-label="Chat">💬<small>Chat</small></button>
+    aria-label="Chat" aria-current="page">💬<small>Chat</small></button>
   <button type="button" class="navBtn" data-open-tab="scheduled"
     aria-label="Scheduled">☰<small>Scheduled</small></button>
-  <button type="button" class="navBtn" data-open-tab="approvals"
-    aria-label="Approvals">🛡️<small>Approvals</small><span
+  <button type="button" class="navBtn" id="navApprovals"
+    data-open-tab="approvals" aria-label="Approvals">🛡️<small>Approvals</small><span
     class="navBadge" id="approvalsBadge"></span></button>
   <button type="button" class="navBtn" data-open-tab="inbox"
     aria-label="Inbox">✉️<small>Inbox</small></button>
@@ -310,39 +311,50 @@
     aria-label="Profile">👤<small>Profile</small></button>
 </nav>
 <div id="sheetBackdrop"></div>
-<section id="cardsWrap" aria-label="Approvals sheet" aria-hidden="true">
-  <div id="sheetDrag" title="Pahala adala wahanna"
-    aria-label="Drag down to close">
+<section id="cardsWrap" aria-label="Approvals sheet" aria-hidden="true" inert>
+  <div id="sheetDrag" title="Pahala adala wahanna" role="button"
+    tabindex="0" aria-label="Close sheet">
     <div class="sheetHandle" aria-hidden="true"></div>
   </div>
-  <div id="sheetTabs" role="tablist">
-    <button type="button" class="sheetTab" data-tab="scheduled"
-      role="tab">☰<small>Scheduled</small></button>
-    <button type="button" class="sheetTab active" data-tab="approvals"
-      role="tab">🛡️<small>Approvals</small></button>
-    <button type="button" class="sheetTab" data-tab="profile"
-      role="tab">👤<small>Profile</small></button>
-    <button type="button" class="sheetTab" data-tab="inbox"
-      role="tab">✉️<small>Inbox</small></button>
+  <div id="sheetTabs" role="tablist" aria-label="JARVIS sections">
+    <button type="button" class="sheetTab" id="tab-scheduled"
+      data-tab="scheduled" role="tab" aria-selected="false"
+      aria-controls="panel-scheduled" tabindex="-1">☰<small>Scheduled</small></button>
+    <button type="button" class="sheetTab active" id="tab-approvals"
+      data-tab="approvals" role="tab" aria-selected="true"
+      aria-controls="panel-approvals" tabindex="0">🛡️<small>Approvals</small></button>
+    <button type="button" class="sheetTab" id="tab-inbox"
+      data-tab="inbox" role="tab" aria-selected="false"
+      aria-controls="panel-inbox" tabindex="-1">✉️<small>Inbox</small></button>
+    <button type="button" class="sheetTab" id="tab-profile"
+      data-tab="profile" role="tab" aria-selected="false"
+      aria-controls="panel-profile" tabindex="-1">👤<small>Profile</small></button>
   </div>
   <div id="sheetScroll">
-    <div class="sheetPanel" id="panel-scheduled">
+    <div class="sheetPanel" id="panel-scheduled" role="tabpanel" aria-labelledby="tab-scheduled" aria-hidden="true">
       <h2>Scheduled</h2>
       <div id="scheduledBox"></div>
       <p class="sheetEmpty" id="scheduledEmpty">Scheduled Kali
         jobs mukuth na. Reminder ekak danna chat eken kiyanna.</p>
     </div>
-    <div class="sheetPanel active" id="panel-approvals">
+    <div class="sheetPanel active" id="panel-approvals" role="tabpanel" aria-labelledby="tab-approvals" aria-hidden="false">
       <div id="cardsLabel">Approvals history</div>
       <div id="proposals"></div>
       <p class="sheetEmpty" id="approvalsEmpty">Approvals mukuth
         na thama. JARVIS monahari allow karanna illuwoth eka
         methana penawa.</p>
     </div>
-    <div class="sheetPanel" id="panel-profile">
+    <div class="sheetPanel" id="panel-inbox" role="tabpanel" aria-labelledby="tab-inbox" aria-hidden="true">
+      <h2>Inbox</h2>
+      <div id="inboxBox"></div>
+      <p class="sheetEmpty" id="inboxEmpty">Drafts / documents
+        mukuth na thama.</p>
+    </div>
+    <div class="sheetPanel" id="panel-profile" role="tabpanel" aria-labelledby="tab-profile" aria-hidden="true">
       <h2>Profile</h2>
       <div class="profileCard">
         <p><strong>JARVIS</strong> · oyage assistant</p>
+        <p id="profileVersion">JARVIS v__JARVIS_VERSION__ · Anthima update eka: __JARVIS_UPDATED__</p>
         <p id="profileLockStatus"></p>
         <div class="row">
           <button type="button" class="secondary"
@@ -351,12 +363,6 @@
             id="profileVersionBtn">Version eka balanna</button>
         </div>
       </div>
-    </div>
-    <div class="sheetPanel" id="panel-inbox">
-      <h2>Inbox</h2>
-      <div id="inboxBox"></div>
-      <p class="sheetEmpty" id="inboxEmpty">Drafts / documents
-        mukuth na thama.</p>
     </div>
   </div>
 </section>
@@ -389,11 +395,13 @@ let token = sessionStorage.getItem('jarvis_token') || '';
    dialog in automation/takeover and it is hard on phones.
    Paste-friendly password box; resolves '' on cancel. */
 let tokenResolve = null;
+let tokenReturnFocus = null;
 function askToken() {
   if (tokenResolve) return tokenResolve.promise;
   const modal = document.getElementById('tokenModal');
   const input = document.getElementById('tokenInput');
   input.value = '';
+  tokenReturnFocus = document.activeElement;
   modal.classList.add('open');
   setTimeout(() => input.focus(), 50);
   let resolveFn;
@@ -404,6 +412,9 @@ function askToken() {
 function closeTokenModal(value) {
   document.getElementById('tokenModal').classList.remove('open');
   document.getElementById('tokenInput').value = '';
+  if (tokenReturnFocus && tokenReturnFocus.focus)
+    tokenReturnFocus.focus();
+  tokenReturnFocus = null;
   if (tokenResolve) {
     const r = tokenResolve; tokenResolve = null;
     r.resolve((value || '').trim());
@@ -413,6 +424,9 @@ document.getElementById('tokenOk').addEventListener('click', () =>
   closeTokenModal(document.getElementById('tokenInput').value));
 document.getElementById('tokenCancel').addEventListener('click', () =>
   closeTokenModal(''));
+document.getElementById('tokenModal').addEventListener('click', e => {
+  if (e.target.id === 'tokenModal') closeTokenModal('');
+});
 document.getElementById('tokenInput').addEventListener('keydown', e => {
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -567,6 +581,8 @@ async function send(message) {
     const entered = await askToken();
     if (!entered) {
       add('jarvis', 'Token eka dunne na, e nisa command eka yawwe na. Ayeth try karanna.');
+      setStatus('Online · oyage assistant');
+      text.focus();
       return;
     }
     token = entered;
@@ -599,45 +615,90 @@ const inboxBox = document.getElementById('inboxBox');
 /* ---------- Bottom sheet (Muse video) ----------
    Slides up over the chat; drag the handle down, tap the
    backdrop, or tap Chat in the bottom nav to slide it back
-   down. Tabs: Scheduled (Kali jobs) / Approvals (proposals)
-   / Profile / Inbox (drafts + documents). */
+   down. Tabs match the bottom-nav order: Scheduled (Kali
+   jobs) / Approvals (proposals) / Inbox (drafts + documents)
+   / Profile. */
 const sheet = document.getElementById('cardsWrap');
 const sheetBackdrop = document.getElementById('sheetBackdrop');
 let sheetTab = 'approvals';
+const sheetLabels = { scheduled: 'Scheduled',
+  approvals: 'Approvals', inbox: 'Inbox', profile: 'Profile' };
+function syncNav(tab) {
+  document.querySelectorAll('#bottomNav .navBtn').forEach(btn => {
+    const active = btn.dataset.openTab === tab ||
+      (tab === 'chat' && btn.id === 'navChat');
+    btn.classList.toggle('active', active);
+    if (active) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  });
+}
 function setSheetTab(tab) {
   sheetTab = tab;
-  document.querySelectorAll('.sheetTab').forEach(btn =>
-    btn.classList.toggle('active', btn.dataset.tab === tab));
-  document.querySelectorAll('.sheetPanel').forEach(panel =>
-    panel.classList.toggle('active', panel.id === 'panel-' + tab));
-  document.querySelectorAll('#bottomNav .navBtn').forEach(btn =>
-    btn.classList.toggle('active',
-      btn.dataset.openTab === tab ||
-      (tab === 'chat' && btn.id === 'navChat')));
+  document.querySelectorAll('.sheetTab').forEach(btn => {
+    const active = btn.dataset.tab === tab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+    btn.tabIndex = active ? 0 : -1;
+  });
+  document.querySelectorAll('.sheetPanel').forEach(panel => {
+    const active = panel.id === 'panel-' + tab;
+    panel.classList.toggle('active', active);
+    panel.setAttribute('aria-hidden', String(!active));
+  });
+  sheet.setAttribute('aria-label',
+    (sheetLabels[tab] || 'JARVIS') + ' sheet');
+  syncNav(tab);
   document.getElementById('sheetScroll').scrollTop = 0;
 }
 function openSheet(tab) {
   setSheetTab(tab || sheetTab);
   sheet.classList.add('open');
   sheetBackdrop.classList.add('open');
+  sheet.removeAttribute('inert');
   sheet.setAttribute('aria-hidden', 'false');
 }
 function closeSheet() {
   sheet.classList.remove('open');
   sheetBackdrop.classList.remove('open');
   sheet.setAttribute('aria-hidden', 'true');
+  sheet.setAttribute('inert', '');
   sheet.style.transform = '';
-  document.querySelectorAll('#bottomNav .navBtn').forEach(btn =>
-    btn.classList.toggle('active', btn.id === 'navChat'));
+  syncNav('chat');
 }
-document.querySelectorAll('.sheetTab').forEach(btn =>
-  btn.addEventListener('click', () => setSheetTab(btn.dataset.tab)));
+const sheetTabButtons = [...document.querySelectorAll('.sheetTab')];
+sheetTabButtons.forEach((btn, index) => {
+  btn.addEventListener('click', () => setSheetTab(btn.dataset.tab));
+  btn.addEventListener('keydown', e => {
+    let next = null;
+    if (e.key === 'ArrowRight')
+      next = sheetTabButtons[(index + 1) % sheetTabButtons.length];
+    else if (e.key === 'ArrowLeft')
+      next = sheetTabButtons[(index - 1 + sheetTabButtons.length) %
+                             sheetTabButtons.length];
+    else if (e.key === 'Home') next = sheetTabButtons[0];
+    else if (e.key === 'End')
+      next = sheetTabButtons[sheetTabButtons.length - 1];
+    if (!next) return;
+    e.preventDefault();
+    setSheetTab(next.dataset.tab);
+    next.focus();
+  });
+});
+document.getElementById('sheetDrag')
+  .addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+      e.preventDefault();
+      closeSheet();
+    }
+  });
 document.querySelectorAll('[data-open-tab]').forEach(btn =>
   btn.addEventListener('click', () => openSheet(btn.dataset.openTab)));
 document.getElementById('navChat').addEventListener('click', closeSheet);
 sheetBackdrop.addEventListener('click', closeSheet);
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && sheet.classList.contains('open'))
+  if (e.key === 'Escape' &&
+      !document.getElementById('tokenModal').classList.contains('open') &&
+      sheet.classList.contains('open'))
     closeSheet();
 });
 /* Drag handle: follow the finger down, snap shut past 90px,
@@ -689,6 +750,8 @@ function refreshBadge() {
   const badge = document.getElementById('approvalsBadge');
   badge.textContent = total ? String(total) : '';
   badge.classList.toggle('show', total > 0);
+  document.getElementById('navApprovals').setAttribute('aria-label',
+    total ? 'Approvals, ' + total + ' pending' : 'Approvals');
 }
 function refreshEmptyStates() {
   document.getElementById('approvalsEmpty').style.display =
@@ -806,8 +869,9 @@ function decideRow(onDecide) {
     approve.textContent = '⏳ Tikak inna...';
     try { await onDecide(action); }
     catch (e) {
-      add('jarvis', 'Server ekata connect wenna bari una. ' +
-                    'Ayeth try karanna.');
+      add('jarvis', e && e.message === 'token-cancelled'
+        ? 'Token eka dunne na, e nisa mukuth kale na. Ayeth try karanna.'
+        : 'Server ekata connect wenna bari una. Ayeth try karanna.');
       approve.disabled = reject.disabled = false;
       approve.textContent = '✅ Approve (allow karanna)';
     }
@@ -827,11 +891,10 @@ async function proposalFetch(path, method) {
   let res = await call();
   if (res.status === 401 && method === 'POST') {
     const entered = await askToken();
-    if (entered) {
-      token = entered;
-      sessionStorage.setItem('jarvis_token', token);
-      res = await call();
-    }
+    if (!entered) throw new Error('token-cancelled');
+    token = entered;
+    sessionStorage.setItem('jarvis_token', token);
+    res = await call();
   }
   return res;
 }
