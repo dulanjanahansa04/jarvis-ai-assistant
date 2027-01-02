@@ -3429,6 +3429,16 @@ class TestTorBrowser(unittest.TestCase):
         self.assertEqual(results[0]["title"], "Example")
         self.assertEqual(results[0]["snippet"], "A site")
 
+    def test_tor_search_relevance_guard(self):
+        self.assertTrue(tor_browser._is_relevant(
+            "Sri Lanka", {"title": "Sri Lanka - Wikipedia",
+                          "snippet": "island country",
+                          "link": "https://en.wikipedia.org/"}))
+        self.assertFalse(tor_browser._is_relevant(
+            "Dubai weather", {"title": "Zhihu question",
+                              "snippet": "unrelated",
+                              "link": "https://www.zhihu.com/"}))
+
     def test_decode_chunked_gzip_order(self):
         # Live bug: example.com via Tor came back garbled
         # because gzip was undone before de-chunking.

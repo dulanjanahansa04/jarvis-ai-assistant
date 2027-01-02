@@ -457,6 +457,18 @@ def parse_bing(page_html, limit=5):
     return results
 
 
+def _is_relevant(query, result):
+    """True if the result mentions the query's meaningful words."""
+    tokens = [w for w in re.findall(r"[a-z0-9]+", query.lower())
+              if len(w) > 2]
+    if not tokens:
+        return True
+    haystack = " ".join(str(result.get(k, "")) for k in
+                        ("title", "snippet", "link")).lower()
+    hits = sum(1 for w in tokens if w in haystack)
+    return hits >= max(1, (len(tokens) + 1) // 2)
+
+
 def search(query, limit=5):
     """Web search fetched through Tor. Returns result dicts.
 
@@ -469,9 +481,14 @@ def search(query, limit=5):
     query = (query or "").strip()[:300]
     if not query:
         raise TorError("empty search")
+    # mkt/setlang/cc pin Bing to English results: without them
+    # Bing localises to the Tor exit country and returned
+    # irrelevant Romanian/Chinese pages in the live test.
+    bing = "https://www.bing.com/search?" + urllib.parse.urlencode(
+        {"q": query, "count": str(limit), "mkt": "en-US",
+         "setlang": "en", "cc": "US"})
     sources = [
-        ("https://www.bing.com/search?" + urllib.parse.urlencode(
-            {"q": query, "count": str(limit)}), parse_bing),
+        (bing, parse_bing),
         ("https://html.duckduckgo.com/html/?"
          + urllib.parse.urlencode({"q": query}),
          parse_duckduckgo),
@@ -483,8 +500,17 @@ def search(query, limit=5):
         except TorError as exc:
             last_error = exc
             continue
-        if results:
-            return results
+        # Relevance guard: a search page that answers a
+        # different question (localised/generic results) must
+        # not be presented as the answer - try the next source.
+        relevant = [r for r in results
+                    if _is_relevant(query, r)]
+        if relevant:
+            return relevant
+        if results and last_error is None:
+            last_error = TorError(
+                "Tor search results did not match that - "
+                "try different words")
     if last_error is not None:
         raise last_error
     raise TorError("no Tor search results for that - "

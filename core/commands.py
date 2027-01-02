@@ -674,7 +674,7 @@ def _tor_search_reply(lang, query):
                   "Tor haraha search kala: %s" % query,
                   "Searched through Tor: %s" % query)]
     for i, item in enumerate(results, 1):
-        lines.append("%d. %s\n%s\n%s" % (
+        lines.append("%d) %s\n%s\n%s" % (
             i, item["title"], item["snippet"], item["link"]))
     lines.append(pick(
         "Link එකක් Tor හරහා කියවන්න 'tor: <link එක>' කියන්න.",
