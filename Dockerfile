@@ -21,4 +21,6 @@ WhisperModel('tiny', device='cpu', compute_type='int8', \
 download_root='/app/models')"
 COPY . .
 ENV PYTHONUNBUFFERED=1
-CMD ["sh", "start.sh"]  # Tor (SOCKS5 9050) + server
+# Tor (SOCKS5 9050) + server. No trailing comment on CMD:
+# Docker would treat the JSON array as a shell command.
+CMD ["sh", "start.sh"]
