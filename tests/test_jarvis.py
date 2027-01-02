@@ -3419,6 +3419,16 @@ class TestTorBrowser(unittest.TestCase):
         self.assertFalse(out["found"])
         self.assertIn("tor_browse", tools.TOOL_NAMES)
 
+    def test_parse_bing_decodes_redirect(self):
+        page = ('<li class="b_algo"><h2><a href="https://www.'
+                'bing.com/ck/a?!&amp;&amp;u=a1aHR0cHM6Ly9leGFtcGxl'
+                'LmNvbS8&amp;ntb=1">Example</a></h2>'
+                '<p>A site</p></li>')
+        results = tor_browser.parse_bing(page)
+        self.assertEqual(results[0]["link"], "https://example.com/")
+        self.assertEqual(results[0]["title"], "Example")
+        self.assertEqual(results[0]["snippet"], "A site")
+
     def test_decode_chunked_gzip_order(self):
         # Live bug: example.com via Tor came back garbled
         # because gzip was undone before de-chunking.

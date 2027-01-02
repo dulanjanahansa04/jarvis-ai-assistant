@@ -26,6 +26,7 @@ Safety boundary (deliberate):
   at a different Tor SOCKS proxy (e.g. Tor Browser's 9150 locally).
 """
 
+import base64
 import gzip
 import html as html_module
 import ipaddress
@@ -409,21 +410,85 @@ def parse_duckduckgo(page_html, limit=5):
     return results
 
 
+_BING_BLOCK_RE = re.compile(
+    r'<li class="b_algo".*?</li>', re.IGNORECASE | re.DOTALL)
+_BING_TITLE_RE = re.compile(
+    r'<h2[^>]*><a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+    re.IGNORECASE | re.DOTALL)
+_BING_SNIPPET_RE = re.compile(
+    r'<p[^>]*>(.*?)</p>', re.IGNORECASE | re.DOTALL)
+
+
+def _bing_link(href):
+    """Real target behind a Bing /ck/a redirect link."""
+    href = html_module.unescape(href or "")
+    query = urllib.parse.parse_qs(
+        urllib.parse.urlsplit(href).query)
+    encoded = (query.get("u") or [""])[0]
+    if encoded.startswith("a1"):
+        try:
+            decoded = base64.urlsafe_b64decode(
+                encoded[2:] + "=" * (-len(encoded[2:]) % 4))
+            link = decoded.decode("utf-8", "replace")
+            if link.startswith(("http://", "https://")):
+                return link
+        except Exception:  # noqa: BLE001 - keep redirect link
+            pass
+    return href
+
+
+def parse_bing(page_html, limit=5):
+    """[{title, link, snippet}] from Bing search results."""
+    results = []
+    for block in _BING_BLOCK_RE.findall(page_html or ""):
+        title_match = _BING_TITLE_RE.search(block)
+        if not title_match:
+            continue
+        link = _bing_link(title_match.group(1))
+        title = _clean_html(title_match.group(2))
+        snippet_match = _BING_SNIPPET_RE.search(block)
+        snippet = _clean_html(
+            snippet_match.group(1)) if snippet_match else ""
+        if title and link.startswith(("http://", "https://")):
+            results.append({"title": title, "link": link,
+                            "snippet": snippet[:300]})
+        if len(results) >= limit:
+            break
+    return results
+
+
 def search(query, limit=5):
-    """Web search fetched through Tor. Returns result dicts."""
+    """Web search fetched through Tor. Returns result dicts.
+
+    Sources tried in order, all through Tor: Bing, then
+    DuckDuckGo HTML. (Live test 2027-01-02: DuckDuckGo serves
+    an anomaly/captcha page to Tor exit IPs, so Bing is first.)
+    fetch() extracts text, but search needs raw result links,
+    so these use the same Tor GET and parse the HTML here.
+    """
     query = (query or "").strip()[:300]
     if not query:
         raise TorError("empty search")
-    url = "https://html.duckduckgo.com/html/?" + \
-        urllib.parse.urlencode({"q": query})
-    # fetch() extracts text, but search needs the raw result
-    # links - so do the same Tor GET and parse the HTML here.
-    page = _fetch_raw(url)
-    results = parse_duckduckgo(page, limit=limit)
-    if not results:
-        raise TorError("no Tor search results for that - "
-                       "try different words")
-    return results
+    sources = [
+        ("https://www.bing.com/search?" + urllib.parse.urlencode(
+            {"q": query, "count": str(limit)}), parse_bing),
+        ("https://html.duckduckgo.com/html/?"
+         + urllib.parse.urlencode({"q": query}),
+         parse_duckduckgo),
+    ]
+    last_error = None
+    for url, parser in sources:
+        try:
+            results = parser(_fetch_raw(url), limit=limit)
+        except TorError as exc:
+            last_error = exc
+            continue
+        if results:
+            return results
+    if last_error is not None:
+        raise last_error
+    raise TorError("no Tor search results for that - "
+                   "try different words")
 
 
 def _fetch_raw(url):
