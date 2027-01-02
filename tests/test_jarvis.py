@@ -3419,6 +3419,18 @@ class TestTorBrowser(unittest.TestCase):
         self.assertFalse(out["found"])
         self.assertIn("tor_browse", tools.TOOL_NAMES)
 
+    def test_decode_chunked_gzip_order(self):
+        # Live bug: example.com via Tor came back garbled
+        # because gzip was undone before de-chunking.
+        import gzip as gzip_module
+        raw = gzip_module.compress(b"<title>Example</title>hi")
+        chunked = (b"%x\r\n" % len(raw)) + raw + b"\r\n0\r\n\r\n"
+        text = tor_browser._decode_body(
+            {"content-encoding": "gzip",
+             "transfer-encoding": "chunked",
+             "content-type": "text/html; charset=utf-8"}, chunked)
+        self.assertIn("Example", text)
+
     def test_docker_starts_tor_with_jarvis(self):
         root = Path(__file__).resolve().parent.parent
         dockerfile = (root / "Dockerfile").read_text()

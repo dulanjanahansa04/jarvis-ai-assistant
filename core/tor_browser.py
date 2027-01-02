@@ -221,11 +221,10 @@ def _read_response(sock):
 
 
 def _decode_body(headers, body):
-    if headers.get("content-encoding", "").lower() == "gzip":
-        try:
-            body = gzip.decompress(body)
-        except OSError:
-            pass
+    # Order matters (live bug 2027-01-02): chunked transfer
+    # framing wraps the gzip stream, so de-chunk FIRST, then
+    # gunzip. Doing it the other way returned garbled binary
+    # page text and broke Tor search parsing.
     if headers.get("transfer-encoding", "").lower() == "chunked":
         out, rest = b"", body
         while rest:
@@ -241,6 +240,11 @@ def _decode_body(headers, body):
             out += rest[:size]
             rest = rest[size + 2:]
         body = out
+    if headers.get("content-encoding", "").lower() == "gzip":
+        try:
+            body = gzip.decompress(body)
+        except OSError:
+            pass
     charset = "utf-8"
     match = re.search(r"charset=([\w.-]+)",
                       headers.get("content-type", ""))
