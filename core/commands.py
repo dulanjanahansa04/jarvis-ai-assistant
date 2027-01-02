@@ -13,7 +13,7 @@ import webbrowser
 
 from core import (brain, clock, health, language, memory, model,
                   actions, documents, kali, proposals, search,
-                  version, weather, wifi, sim_tracker)
+                  version, weather, wifi, sim_tracker, tor_browser)
 
 SITES = {
     "google": "https://www.google.com",
@@ -34,6 +34,9 @@ HELP = {
   ඉගෙන ගත් දේවල්          - උගන්නපු දේවල් බලන්න
   ඉගෙන ගත් එක අමතක කරන්න: <ප්‍රශ්නය> - උගන්නපු එකක් අමතක කරන්න
   හොයන්න: <දෙය>           - internet එකෙන් හොයලා කියන්න
+  tor status               - Tor වැඩ කරනවද බලන්න
+  tor: <link එක>          - page එකක් (.onion වුණත්) Tor හරහා කියවන්න
+  tor search: <දෙය>       - Tor හරහා search කරන්න
   history බලන්න           - කලින් කතා කරපු දේවල් බලන්න
   history මකන්න           - කතා history එක මකන්න
   proposals බලන්න         - code proposals බලන්න
@@ -72,6 +75,9 @@ HELP = {
   igena gath dewal         - ugannapu dewal balanna
   igena gath eka amathaka karanna: <prashnaya> - ugannapu ekak amathaka karanna
   hoyanna: <deya>          - internet eken hoyala kiyanna
+  tor status               - Tor wada karanawada balanna
+  tor: <link eka>          - page ekak (.onion unath) Tor haraha kiyawanna
+  tor search: <deya>       - Tor haraha search karanna
   history balanna          - kalin katha karapu dewal balanna
   history makanna          - katha history eka makanna
   proposals balanna        - code proposals balanna
@@ -116,6 +122,9 @@ Welawa, mathaka, satahan, reminders wage basic dewal internet nathuwath wada kar
   reminder <number> done   - finish a reminder
   open <site>              - open google / youtube / github (internet)
   search: <thing>          - look it up on the internet and tell you
+  tor status               - check Tor is working
+  tor: <link>              - read a page (even .onion) through Tor
+  tor search: <thing>      - search through Tor
   history                  - see our past conversation
   clear history            - erase conversation history
   proposals                - see code proposals awaiting approval
@@ -625,6 +634,104 @@ def _search_reply(lang, query):
     return result["answer"] + footer
 
 
+
+def _tor_error_reply(lang, exc):
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    return pick("Tor හරහා බලන්න බැරි වුණා: %s" % exc,
+                "Tor haraha balanna bari una: %s" % exc,
+                "I couldn't do that through Tor: %s" % exc)
+
+
+def _tor_fetch_reply(lang, url):
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    try:
+        page = tor_browser.fetch(url)
+    except tor_browser.TorError as exc:
+        return _tor_error_reply(lang, exc)
+    title = page.get("title") or page["url"]
+    text = (page.get("text") or "").strip()
+    if not text:
+        text = pick("(page එකේ කියවන්න text එකක් නැහැ)",
+                    "(page eke kiyawanna text ekak na)",
+                    "(no readable text on that page)")
+    return "%s\n\n%s\n\n%s" % (
+        title, text[:2500],
+        pick("(Tor හරහා කියෙව්වේ: %s - මම කියෙව්වා විතරයි, "
+             "login/form/download මුකුත් කළේ නැහැ)" % page["url"],
+             "(Tor haraha kiyewwe: %s - mama kiyewwa witharai, "
+             "login/form/download mukuth kale na)" % page["url"],
+             "(Read through Tor: %s - read-only, no login, "
+             "forms or downloads)" % page["url"]))
+
+
+def _tor_search_reply(lang, query):
+    pick = lambda si, sg, en: language.pick(lang, si, sg, en)  # noqa: E731
+    try:
+        results = tor_browser.search(query)
+    except tor_browser.TorError as exc:
+        return _tor_error_reply(lang, exc)
+    lines = [pick("Tor හරහා search කළා: %s" % query,
+                  "Tor haraha search kala: %s" % query,
+                  "Searched through Tor: %s" % query)]
+    for i, item in enumerate(results, 1):
+        lines.append("%d. %s\n%s\n%s" % (
+            i, item["title"], item["snippet"], item["link"]))
+    lines.append(pick(
+        "Link එකක් Tor හරහා කියවන්න 'tor: <link එක>' කියන්න.",
+        "Link ekak Tor haraha kiyawanna 'tor: <link eka>' "
+        "kiyanna.",
+        "Say 'tor: <link>' to read one through Tor."))
+    return "\n\n".join(lines)
+
+
+def _tor_command_reply(lang, text, lower):
+    """Tor door: status / fetch (.onion too) / search, or None.
+
+    Runs before the API brain so 'tor: ...' never becomes a
+    guessed answer, and a pasted .onion link is always read
+    through Tor, never the normal internet.
+    """
+    clean = lower.strip(".!? ")
+    if clean in {"tor", "tor status", "tor browser",
+                 "tor browser status", "tor wada karanawada",
+                 "tor eka thiyenawada", "tor access thiyenawada",
+                 "tor browser ekata access thiyenawada"} or \
+            re.search(r"\btor\b.*\b(status|wada karanawada|"
+                      r"thiyenawada|access)\b", clean) and \
+            not re.search(r"https?://|\.onion\b|search|hoyanna",
+                          clean):
+        return tor_browser.status_text(lang)
+    match = re.match(
+        r"(?:tor\s*(?:search|hoyanna)|tor\s+(?:eken|haraha)\s+"
+        r"(?:search(?:\s+karanna)?|hoyanna)|tor\s+search\s+karanna)"
+        r"\s*[:\-]?\s+(.+)$", text, re.IGNORECASE | re.DOTALL)
+    if match:
+        return _tor_search_reply(lang, match.group(1).strip())
+    match = re.match(
+        r"tor\s*[:\-]\s*(\S+.*)$", text,
+        re.IGNORECASE | re.DOTALL)
+    if match:
+        target = match.group(1).strip()
+        if re.search(r"\s", target) and "://" not in target \
+                and ".onion" not in target.lower() \
+                and "." not in target.split()[0]:
+            return _tor_search_reply(lang, target)
+        return _tor_fetch_reply(lang, target.split()[0])
+    match = re.search(
+        r"\btor\b[^\n]*?((?:https?://)?[\w.-]+\.[a-z]{2,}"
+        r"(?:/\S*)?)", text, re.IGNORECASE)
+    if match and re.search(
+            r"\b(balanna|kiyawanna|open|read|fetch|yanna)\b",
+            lower):
+        return _tor_fetch_reply(lang, match.group(1))
+    onion = re.search(
+        r"((?:https?://)?[a-z2-7]{16,56}\.onion(?:/\S*)?)",
+        text, re.IGNORECASE)
+    if onion:
+        return _tor_fetch_reply(lang, onion.group(1))
+    return None
+
+
 def _privacy_reply(lang):
     """One privacy text for exact + fuzzy paths (never diverge).
 
@@ -640,7 +747,9 @@ def _privacy_reply(lang):
         "server එකේ තේරුම් අරන් මකලා දානවා, save වෙන්නේ නැහැ. "
         "ඔබ කියන දේ සහ අපේ කතා history එක ඔබේම permanent "
         "memory එකේ තියෙනවා. Internet හොයද්දී ප්‍රශ්නයේ "
-        "වචන විතරයි search එකට යන්නේ; JARVIS_SEARCH=off "
+        "වචන විතරයි search එකට යන්නේ; Tor හරහා බලද්දී " 
+        "page එක කියවනවා විතරයි (login/cookies නැහැ); "
+        "JARVIS_SEARCH=off "
         "දාලා ඒක නවත්තන්න පුළුවන්.",
         "Mama telemetry yawanne na, social media hoyanne na. "
         "Muhune/katahade templates oyage phone browser ekema "
@@ -649,6 +758,8 @@ def _privacy_reply(lang):
         "wenne na. Oya kiyana de saha ape katha history eka "
         "oyagema permanent memory eke thiyenawa. Internet "
         "hoyaddi prashnaye wachana witharai search ekata yanne; "
+        "Tor haraha baladdi page eka kiyawanawa witharai "
+        "(login/cookies na); "
         "JARVIS_SEARCH=off dala eka nawaththanna puluwan.",
         "No telemetry, no social-media searching. Face/voice "
         "templates stay only in your phone browser, never sent "
@@ -656,7 +767,8 @@ def _privacy_reply(lang):
         "your own server and not stored. What you tell me and "
         "our conversation history live in your own permanent "
         "memory. Internet search sends only your question "
-        "words; set JARVIS_SEARCH=off to disable it.")
+        "words; Tor browsing is read-only (no login/cookies); "
+        "set JARVIS_SEARCH=off to disable search.")
     if model.api_configured():
         base += pick(
             " Free API brain එක on නිසා, ඔබේ ප්‍රශ්නයයි ලඟදි "
@@ -1549,7 +1661,10 @@ def _gmail_context_reply(lang, lower):
                     or "full access" in recent
                     or ("api" in recent and "set" in recent))
     explicit = ("gmail" in cmd or "oauth" in cmd
-                or "full access" in cmd)
+                or "full access" in cmd
+                or bool(re.search(r"\b(email|inbox)\b", cmd))
+                or bool(re.search(r"\bapi\b.*\b(set|setup)\b",
+                                  cmd)))
     context = explicit or recent_gmail or item is not None
     if not context:
         return None
@@ -1571,19 +1686,46 @@ def _gmail_context_reply(lang, lower):
         r"wadak?\s+une\s+(na|nane|nadda)|wadak\s+na\b|"
         r"wada\s+(karanne|karane)\s+(na|nadda|naththe)|"
         r"hadapu\s+eken|thama\s+wadak|ekenwath", cmd))
-    gmail_status = "gmail" in cmd and bool(re.search(
-        r"access|wada|set|api|oauth|connect|login|"
-        r"thiyenawada|puluwanda|balanna|kiyawanna|"
-        r"yawanna|ewanna|read|send", cmd))
+    # "gmail check karanna" / "email balanna" / "balala
+    # kiyanna" / "oauth setup eka iwara da" must route the
+    # same as "gmail balanna" (live v2.1: they fell through
+    # to "therenne na" while other wordings answered).
+    gmail_status = bool(re.search(r"\b(gmail|email|inbox)\b",
+                                  cmd)) and bool(re.search(
+        r"access|wada|set|api|oauth|connect|login|check|open|"
+        r"thiyenawada|puluwanda|balanna|balala|balapan|"
+        r"kiyawanna|yawanna|ewanna|read|send", cmd))
+    oauth_status = bool(re.search(
+        r"\b(oauth|api|gmail)\b.*\b(set|setup)\b.*"
+        r"\b(welada|da|iwara|complete|ready|hari da)\b|"
+        r"\b(oauth|api)\b.*\b(iwara|complete|ready)\b", cmd))
+    # A draft/write request is not a Gmail check.
+    drafting = bool(re.search(
+        r"\b(draft|liyanna|hadanna|write)\b", cmd)) and not \
+        bool(re.search(r"check|balanna|balala|puluwanda", cmd))
+    if drafting:
+        return None
     if building and not (full_access or no_work):
         return None
     if not (full_access or api_set or ow_danna or no_work
-            or gmail_status):
+            or gmail_status or oauth_status):
         return None
     if no_work and not (explicit or recent_gmail
                         or item is not None):
         return None
     truth = _gmail_truth(lang, item)
+    oauth_next = pick(
+        "Gmail වැඩ කරන්න නම් ඇත්ත integration එක හදලා "
+        "Google OAuth consent setup එක කරන්න ඕනේ; ඒක Rocky "
+        "එක්ක කරන්න ඕනේ, chat එකේ password/key එවන්න එපා.",
+        "Gmail wada karanna nam aththa integration eka hadala "
+        "Google OAuth consent setup eka karanna one; eka Rocky "
+        "ekka karanna one, chat eke password/key ewanna epa.",
+        "For Gmail to work, the real integration must be built "
+        "and the Google OAuth consent setup done with Rocky; "
+        "never send a password or key in chat.")
+    if oauth_status and not api_set:
+        return truth + " " + oauth_next
     if full_access:
         return pick(
             "නැහැ Dulanjan, full access එකක් එන්නේ නැහැ. Setup "
@@ -1639,7 +1781,7 @@ def _gmail_context_reply(lang, lower):
             "works; it does not. Gmail will only work once "
             "the real integration is built and the OAuth "
             "setup is done." % truth)
-    return truth
+    return truth + " " + oauth_next
 
 
 def _proposal_command_reply(lang, lower):
@@ -3023,6 +3165,9 @@ def handle(command):
     if lower in {"date", "dinaya", "දිනය", "ada dinaya", "අද දිනය",
                  "ada kawadda"}:
         return _date_reply(lang)
+    tor_reply = _tor_command_reply(lang, text, lower)
+    if tor_reply is not None:
+        return tor_reply
     if _is_sim_code_followup(lower):
         return sim_tracker.why_code_cannot(lang)
     if ("sim" in lower and ("phone" in lower or "hoyanna" in lower)) or "phone eka hoyanna" in lower:

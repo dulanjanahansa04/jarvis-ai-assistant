@@ -144,6 +144,24 @@ def diagnose():
     except Exception:  # noqa: BLE001 - diagnose must not crash
         report.append("WhatsApp: PROBLEM - balanna one")
 
+    # Tor door: proxy answering or not - no external request,
+    # no exit IP in diagnose (that is 'tor status' in chat).
+    try:
+        from core import tor_browser
+        if not tor_browser.enabled():
+            report.append("Tor browser: OFF karala thiyenne "
+                          "(JARVIS_TOR=off)")
+        elif tor_browser.proxy_reachable():
+            report.append("Tor browser: OK (Tor haraha page/"
+                          ".onion kiyawanna, search karanna "
+                          "puluwan; read-only)")
+        else:
+            report.append("Tor browser: thawama start wela na "
+                          "(aluth deploy eken passe JARVIS "
+                          "ekkama Tor start wenawa)")
+    except Exception:  # noqa: BLE001
+        report.append("Tor browser: PROBLEM - balanna one")
+
     privacy = (
         "Privacy: no telemetry. Face/voice templates oyage phone "
         "browser ekema witharai, cloud ekata yanne na. Command "

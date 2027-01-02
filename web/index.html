@@ -107,6 +107,10 @@
                 letter-spacing:-.4px; color:#fff; margin:14px 2px 8px; }
   .sheetEmpty { color:#9a9aa3; font-size:15px; line-height:1.55;
                 padding:14px 2px; }
+  .sheetSubhead { font-size:17px; font-weight:700; color:#fff;
+                margin:16px 2px 2px; }
+  .tokenPromptBtn { min-height:50px; padding:0 20px;
+                border-radius:16px; font-weight:650; margin:2px 0 10px; }
   #proposals,#scheduledBox,#inboxBox { display:flex;
                 flex-direction:column; }
   .profileCard { padding:18px 2px; border-bottom:1px solid #232329;
@@ -203,9 +207,42 @@
   #quickBar.open { display:flex; }
   .chip { background:transparent; border:1.5px dashed #4a4a55; color:#e8e8ed;
           padding:9px 14px; font-size:13.5px; border-radius:14px; }
-  #lockPanel { display:none; margin:10px 12px 0; padding:16px; border:1px solid #2c2c33;
-               border-radius:22px; background:#15151a; flex-direction:column; gap:10px; }
-  #lockPanel.open { display:flex; }
+  /* Security panel (Dulanjan screenshot 2027-01-02 04:48):
+     it opened in-flow over the chat with no visible way to
+     close it. Now a dismissible sheet above the composer/
+     nav: X button, "Wahanna" button, backdrop tap and
+     Escape all close it; closed it is hidden + inert, so
+     it never covers or blocks the chat. */
+  #lockBackdrop { position:fixed; inset:0; z-index:54;
+                  background:rgba(0,0,0,.55); opacity:0;
+                  pointer-events:none; transition:opacity .25s ease; }
+  #lockBackdrop.open { opacity:1; pointer-events:auto; }
+  #lockPanel { position:fixed; left:12px; right:12px;
+               bottom:calc(118px + env(safe-area-inset-bottom));
+               z-index:55; max-width:736px; margin-inline:auto;
+               max-height:min(66dvh,640px); overflow-y:auto;
+               overscroll-behavior:contain;
+               -webkit-overflow-scrolling:touch;
+               padding:16px; border:1px solid #2c2c33;
+               border-radius:22px; background:#15151a;
+               display:flex; flex-direction:column; gap:10px;
+               box-shadow:0 18px 50px rgba(0,0,0,.65);
+               opacity:0; visibility:hidden; pointer-events:none;
+               transform:translateY(16px);
+               transition:opacity .25s ease,transform .25s ease,
+                          visibility .25s; }
+  #lockPanel.open { opacity:1; visibility:visible;
+                    pointer-events:auto; transform:translateY(0); }
+  #lockPanel .lockHead { display:flex; align-items:center;
+                         justify-content:space-between; gap:12px; }
+  #lockPanel .lockHead h2 { margin:0; font-size:19px; color:#fff; }
+  #lockClose { width:44px; height:44px; flex:0 0 44px; padding:0;
+               border-radius:50%; background:#26262d;
+               border:1px solid #33333b; color:#f5f5f7;
+               font-size:19px; display:flex; align-items:center;
+               justify-content:center; }
+  #lockCloseBottom { width:100%; min-height:50px; border-radius:16px;
+                     font-weight:650; }
   #lockPanel .row { display:flex; gap:8px; flex-wrap:wrap; }
   #lockPanel p { margin:0; font-size:14px; line-height:1.5; color:#d8d8de; }
   #lockPanel .note { font-size:12.5px; color:#9a9aa3; }
@@ -253,7 +290,14 @@
   <label class="voiceToggle"><input type="checkbox" id="speak"> Voice</label>
 </header>
 
-<div id="lockPanel">
+<div id="lockBackdrop"></div>
+<div id="lockPanel" role="dialog" aria-modal="true"
+     aria-label="Security settings" aria-hidden="true" inert>
+  <div class="lockHead">
+    <h2>🔒 Security</h2>
+    <button type="button" id="lockClose"
+            aria-label="Security panel eka wahanna">✕</button>
+  </div>
   <p id="lockStatus"></p>
   <div class="row">
     <button type="button" id="enrollFace">Mage muhuna enroll karanna</button>
@@ -269,6 +313,7 @@
     Meka experimental lock ekak: photo ekak ho
     katahada record ekak pennala rawattanna puluwan wenna ida thiyenawa.
     Main security eka token eka thama.</p>
+  <button type="button" class="secondary" id="lockCloseBottom">Wahanna</button>
 </div>
 
 <div id="lockOverlay">
@@ -336,19 +381,28 @@
       <div id="scheduledBox"></div>
       <p class="sheetEmpty" id="scheduledEmpty">Scheduled Kali
         jobs mukuth na. Reminder ekak danna chat eken kiyanna.</p>
+      <button type="button" class="secondary tokenPromptBtn">
+        🔑 Token eka danna</button>
     </div>
     <div class="sheetPanel active" id="panel-approvals" role="tabpanel" aria-labelledby="tab-approvals" aria-hidden="false">
       <div id="cardsLabel">Approvals history</div>
-      <div id="proposals"></div>
+      <div id="proposals">
+        <h3 class="sheetSubhead">Pending approvals</h3>
+        <h3 class="sheetSubhead">History</h3>
+      </div>
       <p class="sheetEmpty" id="approvalsEmpty">Approvals mukuth
         na thama. JARVIS monahari allow karanna illuwoth eka
         methana penawa.</p>
+      <button type="button" class="secondary tokenPromptBtn">
+        🔑 Token eka danna</button>
     </div>
     <div class="sheetPanel" id="panel-inbox" role="tabpanel" aria-labelledby="tab-inbox" aria-hidden="true">
       <h2>Inbox</h2>
       <div id="inboxBox"></div>
       <p class="sheetEmpty" id="inboxEmpty">Drafts / documents
         mukuth na thama.</p>
+      <button type="button" class="secondary tokenPromptBtn">
+        🔑 Token eka danna</button>
     </div>
     <div class="sheetPanel" id="panel-profile" role="tabpanel" aria-labelledby="tab-profile" aria-hidden="true">
       <h2>Profile</h2>
@@ -651,6 +705,7 @@ function setSheetTab(tab) {
   document.getElementById('sheetScroll').scrollTop = 0;
 }
 function openSheet(tab) {
+  refreshEmptyStates();
   setSheetTab(tab || sheetTab);
   sheet.classList.add('open');
   sheetBackdrop.classList.add('open');
@@ -698,6 +753,7 @@ sheetBackdrop.addEventListener('click', closeSheet);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' &&
       !document.getElementById('tokenModal').classList.contains('open') &&
+      !document.getElementById('lockPanel').classList.contains('open') &&
       sheet.classList.contains('open'))
     closeSheet();
 });
@@ -753,19 +809,45 @@ function refreshBadge() {
   document.getElementById('navApprovals').setAttribute('aria-label',
     total ? 'Approvals, ' + total + ' pending' : 'Approvals');
 }
+const emptyTexts = {
+  approvalsEmpty: 'Approvals mukuth na thama. JARVIS monahari ' +
+    'allow karanna illuwoth eka methana penawa.',
+  scheduledEmpty: 'Scheduled Kali jobs mukuth na. Reminder ' +
+    'ekak danna chat eken kiyanna.',
+  inboxEmpty: 'Drafts / documents mukuth na thama.'
+};
 function refreshEmptyStates() {
-  document.getElementById('approvalsEmpty').style.display =
-    proposalsBox.children.length ? 'none' : '';
-  document.getElementById('scheduledEmpty').style.display =
-    scheduledBox.children.length ? 'none' : '';
-  document.getElementById('inboxEmpty').style.display =
-    inboxBox.children.length ? 'none' : '';
+  // No token = we have not loaded anything, so never claim a
+  // tab is empty: ask for the token instead (live v2.1 bug).
+  const cards = box => box.querySelectorAll('.approvalCard').length;
+  [['approvalsEmpty', proposalsBox],
+   ['scheduledEmpty', scheduledBox],
+   ['inboxEmpty', inboxBox]].forEach(([id, box]) => {
+    const el = document.getElementById(id);
+    el.style.display = cards(box) ||
+      (token && id === 'approvalsEmpty') ? 'none' : '';
+    el.textContent = token ? emptyTexts[id]
+      : 'Token eka danna — token eka nathuwa mewa balanna ba. ' +
+        'Token eka dammata passe methana penawa.';
+  });
+  document.querySelectorAll('.tokenPromptBtn').forEach(btn =>
+    btn.style.display = token ? 'none' : '');
 }
+document.querySelectorAll('.tokenPromptBtn').forEach(btn =>
+  btn.addEventListener('click', async () => {
+    const entered = await askToken();
+    if (!entered) { refreshEmptyStates(); return; }
+    token = entered;
+    sessionStorage.setItem('jarvis_token', token);
+    refreshEmptyStates();
+    loadProposals(); loadKaliJobs();
+    loadDocuments(); loadActions();
+  }));
+refreshEmptyStates();
 document.getElementById('profileLockBtn')
   .addEventListener('click', () => {
     closeSheet();
-    lockPanel.classList.add('open');
-    refreshLockStatus();
+    openLockPanel();
   });
 document.getElementById('profileVersionBtn')
   .addEventListener('click', () => {
@@ -889,6 +971,11 @@ async function proposalFetch(path, method) {
                ...(token ? { 'Authorization': 'Bearer ' + token } : {}) }
   });
   let res = await call();
+  if (res.status === 401 && method !== 'POST') {
+    token = '';
+    sessionStorage.removeItem('jarvis_token');
+    refreshEmptyStates();
+  }
   if (res.status === 401 && method === 'POST') {
     const entered = await askToken();
     if (!entered) throw new Error('token-cancelled');
@@ -915,8 +1002,23 @@ async function loadProposals() {
     all.filter(p => p.status === 'pending')
        .map(p => 'proposal-' + p.id), 'approvals');
   refreshBadge();
-  // Waiting cards first, then the latest decided history.
-  all.filter(p => p.status === 'pending').forEach(showProposalCard);
+  // Pending heading always shows (even with none waiting),
+  // then waiting cards, then History + latest decided cards.
+  const subhead = text => {
+    const h = document.createElement('h3');
+    h.className = 'sheetSubhead'; h.textContent = text;
+    proposalsBox.appendChild(h);
+  };
+  subhead('Pending approvals');
+  const waiting = all.filter(p => p.status === 'pending');
+  if (!waiting.length) {
+    const p = document.createElement('p');
+    p.className = 'sheetEmpty';
+    p.textContent = 'Pending approvals mukuth na.';
+    proposalsBox.appendChild(p);
+  }
+  waiting.forEach(showProposalCard);
+  subhead('History');
   all.filter(p => p.status !== 'pending').slice(-3).reverse()
      .forEach(showProposalCard);
   refreshEmptyStates();
@@ -1209,6 +1311,7 @@ const VOICE_KEY = 'jarvis_voice_template';
 const FACE_THRESHOLD = 0.80;   // lenient: same face/framing is usually > 0.9
 const VOICE_THRESHOLD = 0.65;  // phone-mic spectra vary a lot; 0.82 rejected the owner
 const lockPanel = document.getElementById('lockPanel');
+const lockBackdrop = document.getElementById('lockBackdrop');
 const lockStatus = document.getElementById('lockStatus');
 const lockMsg = document.getElementById('lockMsg');
 const lockOverlay = document.getElementById('lockOverlay');
@@ -1302,9 +1405,38 @@ function stopStream(video) {
   video.style.display = 'none';
 }
 
-document.getElementById('lockToggle').addEventListener('click', () => {
-  lockPanel.classList.toggle('open');
+/* Security panel open/close: X, "Wahanna", backdrop tap and
+   Escape all close it and give the chat back (2027-01-02). */
+function openLockPanel() {
   refreshLockStatus();
+  lockPanel.classList.add('open');
+  lockBackdrop.classList.add('open');
+  lockPanel.removeAttribute('inert');
+  lockPanel.setAttribute('aria-hidden', 'false');
+  document.getElementById('lockClose').focus();
+}
+function closeLockPanel() {
+  if (!lockPanel.classList.contains('open')) return;
+  lockPanel.classList.remove('open');
+  lockBackdrop.classList.remove('open');
+  if (lockPanel.contains(document.activeElement))
+    document.getElementById('lockToggle').focus();
+  lockPanel.setAttribute('aria-hidden', 'true');
+  lockPanel.setAttribute('inert', '');
+}
+document.getElementById('lockToggle').addEventListener('click', () => {
+  if (lockPanel.classList.contains('open')) closeLockPanel();
+  else openLockPanel();
+});
+document.getElementById('lockClose')
+  .addEventListener('click', closeLockPanel);
+document.getElementById('lockCloseBottom')
+  .addEventListener('click', closeLockPanel);
+lockBackdrop.addEventListener('click', closeLockPanel);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' &&
+      !document.getElementById('tokenModal').classList.contains('open'))
+    closeLockPanel();
 });
 
 document.getElementById('enrollFace').addEventListener('click', async e => {

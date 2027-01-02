@@ -81,6 +81,23 @@ prashnaye wachana witharai DuckDuckGo / Wikipedia ekata yanne,
 memory ho notes yanne na. Search nawaththanna:
 `JARVIS_SEARCH=off` (ethakota sampurnayenma offline).
 
+Tor browser access ekath thiyenawa (2027-01-02 Dulanjan illapu
+widiyata). Cloud deploy eke Tor JARVIS ekkama start wenawa
+(Docker image eke tor install karala, start.sh eken SOCKS5
+127.0.0.1:9050). Chat eken:
+```text
+tor status
+tor: https://example.com
+tor: < .onion link eka >
+tor search: Sri Lanka
+```
+Meka READ-ONLY: page kiyawanawa/search karanawa witharai.
+Login, form submit, cookies, download, buy karana dewal
+mukuth na. Private/localhost address block karala thiyenne.
+Tor nawaththanna `JARVIS_TOR=off`. Local computer eke nam Tor
+hari Tor Browser hari run wenna one (Tor Browser nam
+`JARVIS_TOR_SOCKS_PORT=9150`).
+
 Welawa saha dinaya Dubai welawen kiyanawa (cloud server eka UTC
 unath). Wena rataka welawa one nam `JARVIS_TZ=Asia/Colombo` wage
 dannna.
@@ -586,6 +603,8 @@ core/whatsapp.py  WhatsApp door eka (Cloud API webhook, Dulanjan ta witharai rep
 kali_agent.py     Lankawe Kali computer eke agent eka (outbound poll)
 core/weather.py   live weather (Open-Meteo + wttr.in fallback, keyless)
 core/search.py    internet search (keyless, JARVIS_SEARCH=off puluwan)
+core/tor_browser.py Tor haraha page/.onion kiyawima + search (read-only, JARVIS_TOR=off puluwan)
+start.sh          Tor (SOCKS5 9050) + server start karanawa (Docker)
 core/clock.py     Dubai welawa (JARVIS_TZ, default Asia/Dubai)
 core/health.py    diagnose + safe auto-repair
 core/stt.py       offline katha ahenna (optional)

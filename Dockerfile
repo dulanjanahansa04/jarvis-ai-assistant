@@ -1,5 +1,10 @@
 FROM python:3.12-slim
 WORKDIR /app
+# Tor client for JARVIS's read-only Tor browser access
+# (core/tor_browser.py). Client only - never a relay/exit node.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tor ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 # Voice-command transcription (recorded audio -> text on the server).
 # Installed before COPY so code changes do not reinstall it.
 COPY requirements-server.txt .
@@ -16,4 +21,4 @@ WhisperModel('tiny', device='cpu', compute_type='int8', \
 download_root='/app/models')"
 COPY . .
 ENV PYTHONUNBUFFERED=1
-CMD ["python", "server.py"]
+CMD ["sh", "start.sh"]  # Tor (SOCKS5 9050) + server

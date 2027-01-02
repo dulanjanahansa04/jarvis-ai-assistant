@@ -45,7 +45,7 @@ from core import (actions, brain, clock, commands, documents,
                   kali, language,
                   memory,
                   model, proposals, search, stt, tools, tts,
-                  version, weather, whatsapp)  # noqa: E402
+                  tor_browser, version, weather, whatsapp)  # noqa: E402
 from core.commands import handle, is_online  # noqa: E402
 from core.engine import respond  # noqa: E402
 
@@ -1024,7 +1024,7 @@ class TestSelfUpdateProposals(unittest.TestCase):
         # and is rebuilt (not shown-once) on every load.
         html = pathlib.Path("web/index.html").read_text(
             encoding="utf-8")
-        self.assertIn('<div id="proposals"></div>', html)
+        self.assertIn('<div id="proposals">', html)
         self.assertLess(html.index('id="form"'),
                         html.index('id="proposals"'))
         # Cards rebuild every load (Kali cards kept separate).
@@ -1176,10 +1176,24 @@ class TestSelfUpdateProposals(unittest.TestCase):
         # Explicit Gmail status variants get the same truth.
         for phrase in ("gmail access thiyenawada",
                        "gmail eka thama wada karanne nadda",
-                       "mage gmail balanna puluwanda"):
+                       "mage gmail balanna puluwanda",
+                       # Live v2.1: check wordings fell through
+                       # to "therenne na" / no OAuth next step.
+                       "gmail check karanna",
+                       "mage gmail eka check karanna",
+                       "gmail eka balala kiyanna",
+                       "email balanna", "email check karanna",
+                       "gmail open karanna",
+                       "oauth setup eka iwara da",
+                       "api eka set welada"):
             reply = handle(phrase)
             self.assertIn("Gmail access mukuth na", reply, phrase)
+            self.assertIn("OAuth", reply, phrase)
+            self.assertNotIn("therenne na", reply, phrase)
             self.assertNotIn("Api kalin katha kale", reply, phrase)
+        # A draft request is not hijacked into a Gmail check.
+        self.assertNotIn("Gmail access",
+                         handle("email ekak draft karanna"))
         # True recall still recalls; bare "ow danna" with no
         # Gmail context is not hijacked into a Gmail answer.
         self.assertIn("mathakai", handle("kalin monada kare"))
@@ -1224,7 +1238,7 @@ class TestSelfUpdateProposals(unittest.TestCase):
         # All existing functions remain wired.
         for marker in ('id="lockToggle"', 'id="speak"',
                        'id="mic"', 'id="tokenModal"',
-                       '<div id="proposals"></div>'):
+                       '<div id="proposals">'):
             self.assertIn(marker, html)
         # Approvals are a bottom sheet after the composer/nav,
         # not inline in the chat (video 2027-01-02).
@@ -1320,6 +1334,56 @@ class TestSelfUpdateProposals(unittest.TestCase):
         self.assertIn("(data.documents || []).slice(-3)", html)
         self.assertIn(".slice(0, 3).forEach(showActionCard)", html)
 
+    def test_security_panel_can_be_closed(self):
+        # Dulanjan screenshot 2027-01-02 04:48: security tab
+        # opened over the chat with no close option. It must
+        # close via X, "Wahanna", backdrop tap and Escape,
+        # and when closed never cover/block the chat.
+        html = pathlib.Path("web/index.html").read_text(
+            encoding="utf-8")
+        for marker in ('id="lockBackdrop"',
+                       'id="lockClose"',
+                       'aria-label="Security panel eka wahanna"',
+                       'id="lockCloseBottom">Wahanna</button>',
+                       'role="dialog" aria-modal="true"',
+                       'aria-label="Security settings"',
+                       "function openLockPanel()",
+                       "function closeLockPanel()",
+                       "document.getElementById('lockClose')",
+                       "document.getElementById('lockCloseBottom')",
+                       "lockBackdrop.addEventListener('click', "
+                       "closeLockPanel)",
+                       "lockPanel.setAttribute('inert', '')",
+                       "lockPanel.removeAttribute('inert')"):
+            self.assertIn(marker, html)
+        # Escape closes the panel (not only the sheet), and
+        # the sheet Escape handler yields while it is open.
+        self.assertIn("!document.getElementById('lockPanel')"
+                      ".classList.contains('open')", html)
+        self.assertGreaterEqual(html.count("e.key === 'Escape'"), 3)
+        # Sheet above composer/nav, capped + scrollable;
+        # closed = hidden and click-through.
+        panel_css = html[html.index("#lockPanel {"):
+                         html.index("#lockPanel.open")]
+        for marker in ("position:fixed",
+                       "bottom:calc(118px",
+                       "max-height:min(66dvh,640px)",
+                       "overflow-y:auto",
+                       "visibility:hidden",
+                       "pointer-events:none"):
+            self.assertIn(marker, panel_css)
+        self.assertIn("#lockPanel.open { opacity:1; "
+                      "visibility:visible;", html)
+        self.assertIn("#lockBackdrop.open { opacity:1; "
+                      "pointer-events:auto; }", html)
+        # Both entry points use the same open/close helpers;
+        # no bare class toggle that can strand it open.
+        self.assertIn("openLockPanel();\n  });", html)
+        self.assertNotIn("lockPanel.classList.toggle('open')",
+                         html)
+        self.assertNotIn("lockPanel.classList.add('open');\n"
+                         "    refreshLockStatus();", html)
+
     def test_approvals_history_card_style(self):
         # Dulanjan screenshot 2027-01-02 (Approvals history):
         # icon tile, bold title, grey description, allowed/
@@ -1409,6 +1473,28 @@ class TestSelfUpdateProposals(unittest.TestCase):
                       'version.VERSION)', server)
         self.assertIn('.replace("__JARVIS_UPDATED__", '
                       'version.UPDATED)', server)
+
+    def test_live_v21_unauth_and_pending_heading(self):
+        # Live v2.1: without a token the sheet tabs claimed
+        # "mukuth na" (nothing loaded yet), and Approvals had
+        # no Pending heading. Unauth empty states ask for the
+        # token; Pending/History headings always show.
+        html = pathlib.Path("web/index.html").read_text(
+            encoding="utf-8")
+        for marker in (
+                '<h3 class="sheetSubhead">Pending approvals</h3>',
+                '<h3 class="sheetSubhead">History</h3>',
+                "subhead('Pending approvals');",
+                "subhead('History');",
+                "'Pending approvals mukuth na.'",
+                "class=\"secondary tokenPromptBtn\"",
+                "Token eka danna — token eka nathuwa mewa "
+                "balanna ba.",
+                "document.querySelectorAll('.tokenPromptBtn')",
+                "sessionStorage.removeItem('jarvis_token');",
+                "refreshEmptyStates();"):
+            self.assertIn(marker, html)
+        self.assertEqual(html.count("tokenPromptBtn"), 6)
 
     def test_jarvis_bubbles_render_safe_markdown(self):
         # Brain replies use **bold**, lists and `code`; bubbles
@@ -2367,7 +2453,8 @@ class TestStage1Tools(unittest.TestCase):
     def test_no_dangerous_tools_exist(self):
         self.assertEqual(
             tools.TOOL_NAMES,
-            ["search_internet", "get_weather", "get_time",
+            ["search_internet", "tor_browse", "get_weather",
+             "get_time",
              "remember_fact",
              "recall_facts", "add_reminder", "list_reminders",
              "create_proposal", "request_kali_tool",
@@ -2810,17 +2897,17 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_exact_version_phrase(self):
         reply = handle("Oyage version eka mokakda?")
         self.assertIn("JARVIS v" + version.VERSION, reply)
-        self.assertEqual(version.VERSION, "2.1")
+        self.assertEqual(version.VERSION, "2.3")
         self.assertNotIn("v1.0", reply)
         self.assertIn("Stage 3", reply)
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v2.1", handle("version"))
-        self.assertIn("v2.1", handle("what is your version?"))
+        self.assertIn("v2.3", handle("version"))
+        self.assertIn("v2.3", handle("what is your version?"))
 
     def test_exact_update_time_phrase_not_clock(self):
         reply = handle("Aluth update eka una welawa kiyada?")
         self.assertIn(version.UPDATED, reply)
-        self.assertIn("v2.1", reply)
+        self.assertIn("v2.3", reply)
         self.assertNotIn("Dan welawa Dubai wala", reply)
         # Clock still works for the real time question.
         self.assertIn("Dan welawa", handle("welawa kiyada"))
@@ -2848,8 +2935,8 @@ class TestVersionAndUpdateTime(unittest.TestCase):
 
     def test_updated_stamp_current_release(self):
         self.assertEqual(version.UPDATED,
-                         "2027-01-02 04:03 Asia/Dubai")
-        self.assertIn("04:03", handle(
+                         "2027-01-02 06:05 Asia/Dubai")
+        self.assertIn("06:05", handle(
             "Aluth update eka una welawa kiyada?"))
 
     def test_name_defaults_to_dulanjan(self):
@@ -2867,7 +2954,7 @@ class TestVersionAndUpdateTime(unittest.TestCase):
     def test_system_prompt_never_invent_version(self):
         prompt = language.system_prompt(language.SINGLISH)
         self.assertIn("VERSION RULE", prompt)
-        self.assertIn("JARVIS v2.1", prompt)
+        self.assertIn("JARVIS v2.3", prompt)
         self.assertIn("NEVER invent a different version", prompt)
 
 
@@ -3258,6 +3345,89 @@ class TestWhatsAppServerEndpoint(unittest.TestCase):
             self.assertEqual(status, 200)
             time.sleep(0.5)  # give the worker thread its chance
         send.assert_not_called()
+
+
+class TestTorBrowser(unittest.TestCase):
+    """Tor door (2027-01-02): read-only, .onion + clearnet."""
+
+    def test_validate_url(self):
+        self.assertEqual(tor_browser.validate_url("example.com"),
+                         "https://example.com/")
+        onion = "a" * 56 + ".onion"
+        self.assertIn(onion, tor_browser.validate_url(onion))
+        for bad in ("http://127.0.0.1/admin", "http://10.0.0.1/",
+                    "http://localhost:8765/", "ftp://example.com/",
+                    "https://user:pass@example.com/",
+                    "not a url", ""):
+            with self.assertRaises(tor_browser.TorError):
+                tor_browser.validate_url(bad)
+
+    def test_extract_text_drops_scripts(self):
+        title, text = tor_browser.extract_text(
+            "<title>Hi</title><script>evil()</script>"
+            "<style>x{}</style><p>Hello <b>world</b></p>")
+        self.assertEqual(title, "Hi")
+        self.assertIn("Hello world", text)
+        self.assertNotIn("evil", text)
+
+    def test_parse_duckduckgo(self):
+        page = ('<a class="result__a" href="//duckduckgo.com/l/'
+                '?uddg=https%3A%2F%2Fexample.com%2F">Example</a>'
+                '<a class="result__snippet">A site</a>')
+        results = tor_browser.parse_duckduckgo(page)
+        self.assertEqual(results[0]["link"], "https://example.com/")
+        self.assertEqual(results[0]["snippet"], "A site")
+
+    def test_tor_status_command_honest_when_off(self):
+        with mock.patch.dict(os.environ, {"JARVIS_TOR": "off"}):
+            self.assertIn("off", handle("tor status"))
+
+    def test_tor_fetch_command_uses_tor(self):
+        page = {"url": "https://example.com/", "title": "Example",
+                "text": "Hello from Tor", "status": 200,
+                "onion": False, "via": "tor"}
+        with mock.patch.object(tor_browser, "fetch",
+                               return_value=page) as fetch:
+            reply = handle("tor: https://example.com")
+        fetch.assert_called_once()
+        self.assertIn("Hello from Tor", reply)
+        self.assertIn("Tor", reply)
+
+    def test_onion_link_always_goes_via_tor(self):
+        onion = "https://" + "b" * 56 + ".onion/"
+        page = {"url": onion, "title": "Onion", "text": "secret page",
+                "status": 200, "onion": True, "via": "tor"}
+        with mock.patch.object(tor_browser, "fetch",
+                               return_value=page) as fetch:
+            reply = handle("me link eka balanna " + onion)
+        fetch.assert_called_once()
+        self.assertIn("secret page", reply)
+
+    def test_tor_search_command(self):
+        results = [{"title": "Sri Lanka", "snippet": "Island",
+                    "link": "https://example.com/lk"}]
+        with mock.patch.object(tor_browser, "search",
+                               return_value=results):
+            reply = handle("tor search: Sri Lanka")
+        self.assertIn("Sri Lanka", reply)
+        self.assertIn("https://example.com/lk", reply)
+
+    def test_tor_tool_refuses_private_and_never_falls_back(self):
+        out = json.loads(tools.execute_tool(
+            "tor_browse", {"url": "http://192.168.1.1/",
+                           "query": ""}))
+        self.assertFalse(out["found"])
+        self.assertIn("tor_browse", tools.TOOL_NAMES)
+
+    def test_docker_starts_tor_with_jarvis(self):
+        root = Path(__file__).resolve().parent.parent
+        dockerfile = (root / "Dockerfile").read_text()
+        start = (root / "start.sh").read_text()
+        self.assertIn("install -y --no-install-recommends tor",
+                      dockerfile)
+        self.assertIn("start.sh", dockerfile)
+        self.assertIn("--SocksPort 127.0.0.1:9050", start)
+        self.assertIn("--ClientOnly 1", start)
 
 
 if __name__ == "__main__":
