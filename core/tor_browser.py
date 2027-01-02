@@ -457,6 +457,29 @@ def parse_bing(page_html, limit=5):
     return results
 
 
+def parse_wikipedia_opensearch(page_text, limit=5):
+    """[{title, link, snippet}] from Wikipedia opensearch JSON.
+
+    Last-resort Tor search source: Wikipedia does not captcha
+    Tor exits the way DuckDuckGo/Bing sometimes do.
+    """
+    try:
+        data = json.loads(page_text or "")
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(data, list) or len(data) < 4:
+        return []
+    titles, snippets, links = data[1], data[2], data[3]
+    results = []
+    for i, title in enumerate(titles[:limit]):
+        link = links[i] if i < len(links) else ""
+        snippet = snippets[i] if i < len(snippets) else ""
+        if title and link.startswith(("http://", "https://")):
+            results.append({"title": str(title), "link": link,
+                            "snippet": str(snippet)[:300]})
+    return results
+
+
 def _is_relevant(query, result):
     """True if the result mentions the query's meaningful words."""
     tokens = [w for w in re.findall(r"[a-z0-9]+", query.lower())
@@ -487,11 +510,22 @@ def search(query, limit=5):
     bing = "https://www.bing.com/search?" + urllib.parse.urlencode(
         {"q": query, "count": str(limit), "mkt": "en-US",
          "setlang": "en", "cc": "US"})
+    bing_retry = "https://www.bing.com/search?" + \
+        urllib.parse.urlencode({"q": query, "mkt": "en-US",
+                                "setlang": "en"})
     sources = [
         (bing, parse_bing),
+        # Bing sometimes captchas a Tor exit; one retry with
+        # plainer parameters often lands on a fresh circuit.
+        (bing_retry, parse_bing),
         ("https://html.duckduckgo.com/html/?"
          + urllib.parse.urlencode({"q": query}),
          parse_duckduckgo),
+        ("https://en.wikipedia.org/w/api.php?"
+         + urllib.parse.urlencode(
+             {"action": "opensearch", "search": query,
+              "limit": str(limit), "format": "json"}),
+         parse_wikipedia_opensearch),
     ]
     last_error = None
     for url, parser in sources:

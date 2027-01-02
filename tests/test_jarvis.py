@@ -3439,6 +3439,14 @@ class TestTorBrowser(unittest.TestCase):
                               "snippet": "unrelated",
                               "link": "https://www.zhihu.com/"}))
 
+    def test_parse_wikipedia_opensearch(self):
+        page = json.dumps(["Sri Lanka", ["Sri Lanka"],
+                           ["Island country"],
+                           ["https://en.wikipedia.org/wiki/Sri_Lanka"]])
+        results = tor_browser.parse_wikipedia_opensearch(page)
+        self.assertEqual(results[0]["title"], "Sri Lanka")
+        self.assertIn("wikipedia.org", results[0]["link"])
+
     def test_decode_chunked_gzip_order(self):
         # Live bug: example.com via Tor came back garbled
         # because gzip was undone before de-chunking.
