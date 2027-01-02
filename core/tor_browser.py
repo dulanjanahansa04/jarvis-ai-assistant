@@ -295,8 +295,13 @@ class _TextExtractor(HTMLParser):
         if self._skip_depth:
             self._skip_stack.append(tag)
             self._skip_depth += 1
-        elif tag in self._SKIP or any(
-                hint in attr_text for hint in self._SKIP_HINTS):
+        elif tag in self._SKIP or (
+                # Never hint-skip the document containers:
+                # Wikipedia's <html> class contains "language"
+                # and "header", which skipped the whole page.
+                tag not in ("html", "body", "main", "article")
+                and any(hint in attr_text
+                        for hint in self._SKIP_HINTS)):
             self._skip_stack.append(tag)
             self._skip_depth = 1
         if tag == "title":

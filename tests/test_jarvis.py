@@ -3386,6 +3386,7 @@ class TestTorBrowser(unittest.TestCase):
         # Regression: "vector-" hint matched vector-body and
         # swallowed the article; void tags broke skip stack.
         title, text = tor_browser.extract_text(
+            "<html class='vector-feature-language-in-header'>"
             "<title>Sri Lanka - Wikipedia</title>"
             "<div class='vector-header-container'>menu</div>"
             "<main class='mw-body'>"
