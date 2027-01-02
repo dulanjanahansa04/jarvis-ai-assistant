@@ -258,26 +258,47 @@ def _decode_body(headers, body):
 
 
 class _TextExtractor(HTMLParser):
-    _SKIP = {"script", "style", "noscript", "svg", "head"}
+    # Live polish 2027-01-02: Wikipedia's nav/menu/language
+    # boilerplate filled the whole reply and buried the
+    # article, so navigation chrome is skipped too.
+    _SKIP = {"script", "style", "noscript", "svg", "head",
+             "nav", "header", "footer", "aside", "form",
+             "button", "select"}
+    _SKIP_HINTS = ("nav", "menu", "sidebar", "footer", "header",
+                   "cookie", "banner", "breadcrumb", "toc",
+                   "language", "mw-jump", "vector-")
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts = []
         self.title = ""
         self._skip_depth = 0
+        self._skip_stack = []
         self._in_title = False
 
     def handle_starttag(self, tag, attrs):
-        if tag in self._SKIP:
+        attr_text = " ".join(
+            str(v) for k, v in attrs
+            if k in ("class", "id", "role")).lower()
+        if self._skip_depth:
+            self._skip_stack.append(tag)
             self._skip_depth += 1
+        elif tag in self._SKIP or any(
+                hint in attr_text for hint in self._SKIP_HINTS):
+            self._skip_stack.append(tag)
+            self._skip_depth = 1
         if tag == "title":
             self._in_title = True
         if tag in ("p", "br", "li", "h1", "h2", "h3", "tr"):
             self.parts.append("\n")
 
     def handle_endtag(self, tag):
-        if tag in self._SKIP and self._skip_depth:
-            self._skip_depth -= 1
+        if self._skip_depth and tag in self._skip_stack:
+            while self._skip_stack:
+                popped = self._skip_stack.pop()
+                self._skip_depth -= 1
+                if popped == tag:
+                    break
         if tag == "title":
             self._in_title = False
 

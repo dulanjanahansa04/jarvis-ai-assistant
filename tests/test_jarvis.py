@@ -3370,6 +3370,18 @@ class TestTorBrowser(unittest.TestCase):
         self.assertIn("Hello world", text)
         self.assertNotIn("evil", text)
 
+    def test_extract_text_skips_navigation(self):
+        title, text = tor_browser.extract_text(
+            "<title>Sri Lanka</title>"
+            "<nav>Main menu Contents</nav>"
+            "<div class='vector-language'>Suomi Francais</div>"
+            "<p>Sri Lanka is an island country.</p>"
+            "<footer>Copyright</footer>")
+        self.assertIn("island country", text)
+        self.assertNotIn("Main menu", text)
+        self.assertNotIn("Suomi", text)
+        self.assertNotIn("Copyright", text)
+
     def test_parse_duckduckgo(self):
         page = ('<a class="result__a" href="//duckduckgo.com/l/'
                 '?uddg=https%3A%2F%2Fexample.com%2F">Example</a>'
